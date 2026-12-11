@@ -58,15 +58,13 @@
   )
   variance_component <- recoded$variance_component
   variance_component_vcov <- recoded$variance_component_vcov
-  # From a Bayesian G study, each step is applied to every posterior draw,
-  # and the estimates are the posterior medians.
+  # From a Bayesian G study, each linear step is applied to every posterior
+  # draw, and the estimates are the medians of the result. The covariance
+  # matrix of the draws follows from the same steps.
   draws <- g_study_result$variance_component_draws
-  level <- g_study_result$bayes_settings$level
   if (!is.null(draws)) {
-    draws <- draws[, colnames(recoded$weights), drop = FALSE] %*% t(recoded$weights)
-    components <- .posterior_components(draws)
-    variance_component <- components$vc
-    variance_component_vcov <- components$vcov
+    draws <- draws %*% t(recoded$weights)
+    variance_component <- .draw_medians(draws)
   }
   effects <- names(variance_component)
   effect_labels <- vapply(effects, .effect_label, character(1), facet_columns = facet_columns)
@@ -81,25 +79,24 @@
   )
 
   weights <- .single_obs_weights(effects, universe_values, object_of_measurement)
+  single_obs <- matrix(
+    weights %*% variance_component, nrow = 1, dimnames = list(NULL, effects)
+  )
   single_obs_cov <- NULL
+  if (se_available) {
+    single_obs_cov <- weights %*% variance_component_vcov %*% t(weights)
+  }
   single_obs_draws <- NULL
-  if (is.null(draws)) {
-    single_obs <- matrix(
-      weights %*% variance_component, nrow = 1, dimnames = list(NULL, effects)
-    )
-    if (se_available) {
-      single_obs_cov <- weights %*% variance_component_vcov %*% t(weights)
-    }
-    single_obs_results <- .component_table(
-      single_obs, single_obs_cov, "single_obs_estimate", effect_labels, source_effects
-    )
-  } else {
+  if (!is.null(draws)) {
     single_obs_draws <- draws %*% t(weights)
-    single_obs <- .posterior_median_row(single_obs_draws)
-    single_obs_cov <- cov(single_obs_draws)
-    single_obs_results <- .component_draws_table(
-      single_obs_draws, "single_obs_estimate", effect_labels, source_effects, level
-    )
+    single_obs[1, ] <- .draw_medians(single_obs_draws)
+  }
+  single_obs_results <- .component_table(
+    single_obs, single_obs_cov, "single_obs_estimate", effect_labels, source_effects
+  )
+  level <- g_study_result$bayes_settings$level
+  if (!is.null(draws)) {
+    single_obs_results <- .add_intervals(single_obs_results, single_obs_draws, level)
   }
 
   return(list(
@@ -207,39 +204,34 @@
     facet_status, universe_values, d_values, g_study_result$fixed_facets, shown_names
   )
 
+  d_mean <- .d_mean_vc(prepared$single_obs, multiplier)
   d_mean_cov <- NULL
-  d_mean_draws <- NULL
-  if (is.null(prepared$single_obs_draws)) {
-    d_mean <- .d_mean_vc(prepared$single_obs, multiplier)
-    if (!is.null(prepared$single_obs_cov)) {
-      d_mean_cov <- .d_mean_vcov(prepared$single_obs, prepared$single_obs_cov, multiplier)
-    }
-    d_mean_results <- .component_table(
-      d_mean, d_mean_cov, "mean_score_estimate", prepared$effect_labels,
-      prepared$source_effects
-    )
-  } else {
-    d_mean_draws <- .d_mean_draws(prepared$single_obs_draws, multiplier)
-    d_mean <- .posterior_median_row(d_mean_draws)
-    d_mean_cov <- cov(d_mean_draws)
-    d_mean_results <- .component_draws_table(
-      d_mean_draws, "mean_score_estimate", prepared$effect_labels,
-      prepared$source_effects, prepared$level
-    )
+  if (!is.null(prepared$single_obs_cov)) {
+    d_mean_cov <- .d_mean_vcov(prepared$single_obs, prepared$single_obs_cov, multiplier)
   }
 
+  d_mean_results <- .component_table(
+    d_mean, d_mean_cov, "mean_score_estimate", prepared$effect_labels,
+    prepared$source_effects
+  )
   if (is.null(d_sizes)) {
     d_mean_results$divisor <- unname(1 / multiplier[d_mean_results$effect])
     d_mean_results$delta_weight <- unname(delta_weight[d_mean_results$effect])
   }
+  coefficient_results <- .g_coefficient(
+    d_mean, d_mean_cov, object_of_measurement, delta_weight
+  )
   coefficient_draws <- NULL
-  if (is.null(d_mean_draws)) {
-    coefficient_results <- .g_coefficient(
-      d_mean, d_mean_cov, object_of_measurement, delta_weight
+  if (!is.null(prepared$single_obs_draws)) {
+    d_mean_draws <- sweep(prepared$single_obs_draws, 2, multiplier[colnames(d_mean)], "*")
+    d_mean_results <- .add_intervals(d_mean_results, d_mean_draws, prepared$level)
+    weights <- .g_coefficient_weights(d_mean, object_of_measurement, delta_weight)$weights
+    coefficient_draws <- .g_coefficient_draws(d_mean_draws, weights)
+    coefficient_results$estimate <- unname(.draw_medians(coefficient_draws))
+    coefficient_results$standard_error <- unname(apply(coefficient_draws, 2, sd))
+    coefficient_results <- .add_intervals(
+      coefficient_results, coefficient_draws, prepared$level
     )
-  } else {
-    coefficient_draws <- .g_coefficient_draws(d_mean_draws, object_of_measurement, delta_weight)
-    coefficient_results <- .coefficient_draws_table(coefficient_draws, prepared$level)
   }
 
   result <- list(
@@ -274,8 +266,7 @@
 #' generalizability (G) and dependability (Phi) coefficients for one object
 #' of measurement and one set of facet sample sizes. Standard errors use the
 #' G-study covariance matrix and the delta method. From a G study with
-#' `method = "bayes"`, every step is applied to each posterior draw, and the
-#' draws are summarized.
+#' `method = "bayes"`, the D study is computed for each posterior draw.
 #'
 #' @param g_study_result The object returned by [g_study_general()].
 #' @param object_of_measurement The symbol of the facet whose levels are
@@ -339,14 +330,12 @@
 #' \describe{
 #'   \item{\code{coefficient_results}}{A data frame with estimates and
 #'     standard errors for `tau`, `delta`, `Delta`, `G`, and `Phi`. From a G
-#'     study with `method = "bayes"`, the estimates are posterior medians, the
-#'     standard errors posterior standard deviations, and two more columns,
-#'     `lower_95` and `upper_95` for a level of 0.95, give the credible
-#'     intervals; the two tables of components have them too.}
+#'     study with `method = "bayes"`, this table and the tables of components
+#'     give posterior medians, posterior standard deviations, and the bounds
+#'     of the credible intervals, `lower` and `upper`.}
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
-#'     `method = "bayes"`, a matrix of the posterior draws of `tau`, `delta`,
-#'     `Delta`, `G`, and `Phi`, and the level of the credible intervals;
-#'     otherwise `NULL`.}
+#'     `method = "bayes"`, the matrix of posterior draws of `tau`, `delta`,
+#'     `Delta`, `G`, and `Phi`, and the level of the credible intervals.}
 #'   \item{\code{single_obs_results}}{A data frame of single-observation
 #'     variance components and standard errors.}
 #'   \item{\code{d_mean_results}}{A data frame of mean-score variance

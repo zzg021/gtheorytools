@@ -59,10 +59,9 @@
 #'     columns posterior standard deviations, and `lower_G`, `upper_G`,
 #'     `lower_Phi`, and `upper_Phi` the bounds of the credible intervals.}
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
-#'     `method = "bayes"`, a list with one matrix of posterior draws of
-#'     `tau`, `delta`, `Delta`, `G`, and `Phi` per D study, `NULL` for a D
-#'     study that failed, and the level of the credible intervals; otherwise
-#'     `NULL`.}
+#'     `method = "bayes"`, a list with the matrix of posterior draws of `tau`,
+#'     `delta`, `Delta`, `G`, and `Phi` of each D study, and the level of the
+#'     credible intervals.}
 #'   \item{Design information}{\code{g_design}, \code{d_design},
 #'     \code{object_of_measurement}, \code{universe_sizes},
 #'     \code{facet_columns}, and \code{fixed_facets}, which apply to all rows.}
@@ -114,13 +113,13 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
     scenarios[[quantity]] <- rep(NA_real_, n_candidates)
   }
   scenarios$se_available <- rep(FALSE, n_candidates)
-  has_draws <- !is.null(prepared$single_obs_draws)
+  has_draws <- !is.null(g_study_result$variance_component_draws)
   coefficient_draws <- NULL
   if (has_draws) {
+    coefficient_draws <- vector("list", n_candidates)
     for (column in c("lower_G", "upper_G", "lower_Phi", "upper_Phi")) {
       scenarios[[column]] <- rep(NA_real_, n_candidates)
     }
-    coefficient_draws <- vector("list", n_candidates)
   }
   scenarios$status <- rep("ok", n_candidates)
   scenarios$warning <- rep("", n_candidates)
@@ -158,12 +157,12 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
     }
     scenarios$se_available[i] <- all(is.finite(estimates$standard_error))
     if (has_draws) {
-      draw_summary <- .draw_summary(result$coefficient_draws, prepared$level)
-      for (quantity in c("G", "Phi")) {
-        scenarios[[paste0("lower_", quantity)]][i] <- draw_summary$lower[[quantity]]
-        scenarios[[paste0("upper_", quantity)]][i] <- draw_summary$upper[[quantity]]
-      }
       coefficient_draws[[i]] <- result$coefficient_draws
+      for (quantity in c("G", "Phi")) {
+        k <- match(quantity, estimates$quantity)
+        scenarios[[paste0("lower_", quantity)]][i] <- estimates$lower[k]
+        scenarios[[paste0("upper_", quantity)]][i] <- estimates$upper[k]
+      }
     }
   }
 
@@ -222,7 +221,7 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
   }
   print(x$scenarios[, columns, drop = FALSE], digits = digits, row.names = row.names, ...)
   if (!is.null(x$coefficient_draws)) {
-    cat("G and Phi are posterior medians, with ", format(100 * x$level),
+    cat("G and Phi are posterior medians, with ", 100 * x$level,
         "% equal-tailed credible intervals.\n", sep = "")
   }
   n_missing_se <- sum(x$scenarios$status != "error" & !x$scenarios$se_available)
@@ -236,9 +235,8 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
 #' Select D Studies That Meet a Coefficient Target
 #'
 #' Returns the D studies in `comparison` whose estimated G or Phi is at
-#' least `target`. From a G study with `method = "bayes"`, the estimate is the
-#' posterior median, and `probability` instead selects the D studies whose
-#' posterior probability of meeting the target is at least `probability`.
+#' least `target`, or, with `probability`, whose posterior probability of
+#' meeting the target is at least `probability`.
 #'
 #' @param comparison The object returned by [compare_d_studies()] or
 #'   [compare_d_studies_general()].
@@ -246,25 +244,22 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
 #' @param target A number between 0 and 1. An estimate equal to the target up
 #'   to rounding error, `sqrt(.Machine$double.eps)`, qualifies.
 #' @param probability Optional number between 0 and 1: the minimum posterior
-#'   probability that the coefficient is at least `target`. Requires a
-#'   comparison from a G study with `method = "bayes"`. A draw equal to the
-#'   target up to the rounding error above counts as meeting it. The default,
-#'   `NULL`, selects by the estimate.
+#'   probability that the coefficient is at least `target`, for a comparison
+#'   from a G study with `method = "bayes"`. The default, `NULL`, selects by
+#'   the estimate, which is then the posterior median.
 #'
 #' @returns An object of class `d_study_selection`, a list with the following
 #'   elements:
 #' \describe{
 #'   \item{\code{designs}}{The rows of `comparison$scenarios` that meet the
-#'     target, in their original order.}
+#'     target, in their original order. With `probability`, the column
+#'     `posterior_probability` gives the probability of meeting the target.}
 #'   \item{\code{coefficient}}{The selected coefficient, `"G"` or `"Phi"`.}
-#'   \item{\code{target}}{The minimum coefficient value.}
+#'   \item{\code{target}, \code{probability}}{The minimum coefficient value
+#'     and posterior probability.}
 #'   \item{\code{meets_target}}{Whether each D study meets the target; `NA`
 #'     when the coefficient has no finite estimate.}
 #'   \item{\code{comparison}}{The input comparison object.}
-#'   \item{\code{probability}}{The minimum posterior probability, or `NULL`.}
-#'   \item{\code{posterior_probability}}{From a G study with
-#'     `method = "bayes"`, the posterior probability that each D study meets
-#'     the target, also a column of `designs`; otherwise `NULL`.}
 #' }
 #'
 #' @examples
@@ -280,9 +275,8 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
 #' )
 #' find_d_designs(comparison, coefficient = "G", target = 0.55)
 #'
-#' # From Bayesian estimates, which need brms and a C++ toolchain, the designs
-#' # whose G coefficient is at least .55 with posterior probability .50 or
-#' # more.
+#' # The designs whose G coefficient is at least .55 with posterior
+#' # probability .50 or more.
 #' \dontrun{
 #' g_bayes <- g_study(
 #'   brennan_p_x_r_in_t, p = "p", f1 = "t", f2 = "r", design = "partially_nested",
@@ -312,46 +306,32 @@ find_d_designs <- function(comparison, coefficient, target, probability = NULL) 
       !is.finite(target) || target < 0 || target > 1) {
     stop("target must be a single finite number between 0 and 1.", call. = FALSE)
   }
+  scenarios <- comparison$scenarios
+  values <- scenarios[[coefficient]]
+  minimum <- target
   if (!is.null(probability)) {
     if (!is.numeric(probability) || length(probability) != 1L ||
         !is.finite(probability) || probability < 0 || probability > 1) {
       stop("probability must be a single finite number between 0 and 1.", call. = FALSE)
     }
     if (is.null(comparison$coefficient_draws)) {
-      stop(
-        "probability requires a comparison from a G study with method = \"bayes\".",
-        call. = FALSE
-      )
+      stop("probability needs a comparison from a G study with method = \"bayes\".",
+           call. = FALSE)
     }
+    values <- rep(NA_real_, nrow(scenarios))
+    for (i in which(scenarios$status != "error")) {
+      values[i] <- mean(comparison$coefficient_draws[[i]][, coefficient] >= target)
+    }
+    scenarios$posterior_probability <- values
+    minimum <- probability
   }
-  scenarios <- comparison$scenarios
-  values <- scenarios[[coefficient]]
   eligible <- is.finite(values)
   # NA means that the D study failed or its selected coefficient is undefined.
   meets_target <- rep(NA, nrow(scenarios))
-  # An estimate equal to the target up to rounding error qualifies; the
+  # A value equal to the minimum up to rounding error qualifies; the
   # tolerance is the default of all.equal().
   rounding_tolerance <- sqrt(.Machine$double.eps)
-  posterior_probability <- NULL
-  if (!is.null(comparison$coefficient_draws)) {
-    posterior_probability <- vapply(
-      comparison$coefficient_draws,
-      function(draws) {
-        if (is.null(draws)) {
-          return(NA_real_)
-        }
-        return(mean(draws[, coefficient] >= target - rounding_tolerance))
-      },
-      numeric(1)
-    )
-    scenarios$posterior_probability <- posterior_probability
-  }
-  if (is.null(probability)) {
-    meets_target[eligible] <- values[eligible] >= target - rounding_tolerance
-  } else {
-    eligible <- eligible & !is.na(posterior_probability)
-    meets_target[eligible] <- posterior_probability[eligible] >= probability
-  }
+  meets_target[eligible] <- values[eligible] >= minimum - rounding_tolerance
   designs <- scenarios[which(meets_target), , drop = FALSE]
   rownames(designs) <- NULL
   return(structure(
@@ -359,10 +339,9 @@ find_d_designs <- function(comparison, coefficient, target, probability = NULL) 
       designs = designs,
       coefficient = coefficient,
       target = target,
-      meets_target = meets_target,
-      comparison = comparison,
       probability = probability,
-      posterior_probability = posterior_probability
+      meets_target = meets_target,
+      comparison = comparison
     ),
     class = "d_study_selection"
   ))
@@ -370,26 +349,19 @@ find_d_designs <- function(comparison, coefficient, target, probability = NULL) 
 
 #' @export
 print.d_study_selection <- function(x, ..., digits = 7, row.names = FALSE) {
-  if (is.null(x$probability) && is.null(x$posterior_probability)) {
+  if (is.null(x$probability)) {
     cat("Target: estimated ", x$coefficient, " >= ", x$target, "\n", sep = "")
-  } else if (is.null(x$probability)) {
-    cat("Target: posterior median of ", x$coefficient, " >= ", x$target, "\n", sep = "")
   } else {
-    cat("Target: posterior probability that ", x$coefficient, " >= ", x$target,
-        " is at least ", x$probability, "\n", sep = "")
+    cat("Target: ", x$coefficient, " >= ", x$target, " with posterior probability >= ",
+        x$probability, "\n", sep = "")
   }
   if (nrow(x$designs) == 0L) {
     cat("No D study meets the target.\n")
   } else {
     cat(nrow(x$designs), " of ", nrow(x$comparison$scenarios),
         " designs meet the target.\n", sep = "")
-    columns <- c("scenario", names(x$comparison$universe_sizes), "G", "Phi")
-    if (!is.null(x$posterior_probability)) {
-      columns <- c(
-        "scenario", names(x$comparison$universe_sizes),
-        "G", "lower_G", "upper_G", "Phi", "lower_Phi", "upper_Phi", "posterior_probability"
-      )
-    }
+    columns <- c("scenario", names(x$comparison$universe_sizes), "G", "Phi",
+                 intersect("posterior_probability", names(x$designs)))
     if (any(x$designs$status != "ok")) {
       columns <- c(columns, "status")
     }

@@ -16,33 +16,29 @@ find_d_designs(comparison, coefficient, target, probability = NULL)
 to rounding error, \code{sqrt(.Machine$double.eps)}, qualifies.}
 
 \item{probability}{Optional number between 0 and 1: the minimum posterior
-probability that the coefficient is at least \code{target}. Requires a
-comparison from a G study with \code{method = "bayes"}. A draw equal to the
-target up to the rounding error above counts as meeting it. The default,
-\code{NULL}, selects by the estimate.}
+probability that the coefficient is at least \code{target}, for a comparison
+from a G study with \code{method = "bayes"}. The default, \code{NULL}, selects by
+the estimate, which is then the posterior median.}
 }
 \value{
 An object of class \code{d_study_selection}, a list with the following
 elements:
 \describe{
 \item{\code{designs}}{The rows of \code{comparison$scenarios} that meet the
-target, in their original order.}
+target, in their original order. With \code{probability}, the column
+\code{posterior_probability} gives the probability of meeting the target.}
 \item{\code{coefficient}}{The selected coefficient, \code{"G"} or \code{"Phi"}.}
-\item{\code{target}}{The minimum coefficient value.}
+\item{\code{target}, \code{probability}}{The minimum coefficient value
+and posterior probability.}
 \item{\code{meets_target}}{Whether each D study meets the target; \code{NA}
 when the coefficient has no finite estimate.}
 \item{\code{comparison}}{The input comparison object.}
-\item{\code{probability}}{The minimum posterior probability, or \code{NULL}.}
-\item{\code{posterior_probability}}{From a G study with
-\code{method = "bayes"}, the posterior probability that each D study meets
-the target, also a column of \code{designs}; otherwise \code{NULL}.}
 }
 }
 \description{
 Returns the D studies in \code{comparison} whose estimated G or Phi is at
-least \code{target}. From a G study with \code{method = "bayes"}, the estimate is the
-posterior median, and \code{probability} instead selects the D studies whose
-posterior probability of meeting the target is at least \code{probability}.
+least \code{target}, or, with \code{probability}, whose posterior probability of
+meeting the target is at least \code{probability}.
 }
 \examples{
 # p x (r:t) designs with at most 12 ratings per person (Brennan, 2001,
@@ -57,9 +53,8 @@ comparison <- compare_d_studies(
 )
 find_d_designs(comparison, coefficient = "G", target = 0.55)
 
-# From Bayesian estimates, which need brms and a C++ toolchain, the designs
-# whose G coefficient is at least .55 with posterior probability .50 or
-# more.
+# The designs whose G coefficient is at least .55 with posterior
+# probability .50 or more.
 \dontrun{
 g_bayes <- g_study(
   brennan_p_x_r_in_t, p = "p", f1 = "t", f2 = "r", design = "partially_nested",

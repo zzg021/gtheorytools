@@ -27,4 +27,7 @@ importFrom(stats,
   sd,
   sigma
 )
-importFrom(utils,combn)
+importFrom(utils,
+  combn,
+  modifyList
+)

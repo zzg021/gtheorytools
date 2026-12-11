@@ -136,16 +136,6 @@
   return(result)
 }
 
-# The number of observed levels of each effect: the combinations of levels of
-# its facets.
-.effect_levels <- function(effect_names, observed_design) {
-  return(vapply(
-    effect_names,
-    function(effect_name) nrow(unique(observed_design[.parse_effect(effect_name)])),
-    numeric(1)
-  ))
-}
-
 # G-study sample size of each facet: its number of levels, or for a nested
 # facet its number of levels in each combination of levels of the facets it
 # is nested within (NA if that varies).
@@ -240,10 +230,14 @@
   return(invisible(NULL))
 }
 
-# The weights W of Brennan's Eq. 3.34, one row and one column per fitted
-# effect: row A and column S hold 1 over the product of n over the facets of
-# M that S adds to A, and zero for the other effects.
-.mixed_model_weights <- function(fitted_effects, fixed_facets, sample_sizes) {
+# Components for the universe of admissible observations with the facets in M
+# fixed (Brennan Eq. 3.34): sigma^2(A | M) sums sigma^2_S over the effects S
+# that add facets of M to A, each divided by the product of n over the added
+# facets. The covariance is W V W', where W holds these weights. The effects
+# whose facets are all in M are quadratic forms of fixed effects, so W has no
+# rows for them. W is returned as `weights`.
+.mixed_model_components <- function(components, fixed_facets, sample_sizes) {
+  fitted_effects <- names(components$vc)
   weights <- matrix(
     0,
     nrow = length(fitted_effects),
@@ -264,19 +258,6 @@
       }
     }
   }
-
-  return(weights)
-}
-
-# Components for the universe of admissible observations with the facets in M
-# fixed (Brennan Eq. 3.34): sigma^2(A | M) sums sigma^2_S over the effects S
-# that add facets of M to A, each divided by the product of n over the added
-# facets. The covariance is W V W', where W holds these weights. The effects
-# whose facets are all in M are quadratic forms of fixed effects, so W has no
-# rows for them.
-.mixed_model_components <- function(components, fixed_facets, sample_sizes) {
-  fitted_effects <- names(components$vc)
-  weights <- .mixed_model_weights(fitted_effects, fixed_facets, sample_sizes)
 
   vc <- as.vector(weights %*% components$vc)
   names(vc) <- fitted_effects
@@ -303,7 +284,7 @@
   se <- sqrt(diag(vcov))
   names(se) <- fitted_effects
 
-  return(list(vc = vc, se = se, vcov = vcov))
+  return(list(vc = vc, se = se, vcov = vcov, weights = weights))
 }
 
 # Rename the design columns to score and the facet symbols, with the facets as
@@ -359,8 +340,8 @@
 #' Generalizability (G) Study from a Design String
 #'
 #' Estimates the variance components of a G study with any number of crossed
-#' and nested facets, written as a design string, by REML with [lme4::lmer()],
-#' from the ANOVA expected mean squares, or by Markov chain Monte Carlo with
+#' and nested facets, written as a design string, by REML with [lme4::lmer()]
+#' or from the ANOVA expected mean squares, or by Bayesian estimation with
 #' [brms::brm()].
 #'
 #' @param data A data frame in long format, with one row per score and no
@@ -376,18 +357,14 @@
 #'   admissible observations, such as `"t"` or `c("b", "c")`. Requires
 #'   complete, balanced data.
 #' @param method `"reml"` for a random-intercept linear mixed model fitted by
-#'   REML, with standard errors from the observed information, `"anova"`
-#'   for estimates from the expected mean squares (see ANOVA estimates), or
-#'   `"bayes"` for the same model fitted by Markov chain Monte Carlo with
-#'   brms (see Bayesian estimates).
-#' @param bayes_options Optional named list of settings for
-#'   `method = "bayes"`: `chains` (default 4), `iter` (4000), `warmup` (half
-#'   of `iter`, at least 1), `seed` (`NA`, a random seed), `cores` (1),
-#'   `adapt_delta` (0.99), `max_treedepth` (12), `level` (0.95, the level of
-#'   the credible intervals, which the D studies of this G study also use),
-#'   `prior_scale` (the standard deviation of the scores), and `prior`, priors
-#'   made with [brms::set_prior()] (see Bayesian estimates). The default,
-#'   `NULL`, uses these defaults.
+#'   REML, with standard errors from the observed information, `"anova"` for
+#'   estimates from the expected mean squares (see ANOVA estimates), or
+#'   `"bayes"` for the model of `"reml"` fitted by Markov chain Monte Carlo
+#'   (see Bayesian estimates).
+#' @param bayes_options For `method = "bayes"`, an optional named list of
+#'   arguments of [brms::brm()], such as `list(iter = 8000, seed = 1)`, and of
+#'   `level`, the level of the credible intervals, .95 by default (see
+#'   Bayesian estimates).
 #'
 #' @details
 #' In `design`, `A:B` nests every facet of A within every facet of B, and a
@@ -439,46 +416,37 @@
 #' larger by a factor of up to sqrt((df + 2) / df).
 #'
 #' @section Bayesian estimates:
-#' With `method = "bayes"`, the model of `method = "reml"` is fitted with
-#' [brms::brm()] (Bürkner, 2017), which requires the brms package, version
-#' 2.19.0 or later, and a C++ toolchain for Stan. Each standard deviation, the
-#' residual included, has a half Student-t prior with 3 degrees of freedom and
-#' scale `prior_scale`. The intercept has the default prior of brms, and with
-#' `fixed`, the fixed effects have flat priors. In `bayes_options`, a `prior`
-#' for a whole class, such as `brms::set_prior("exponential(1)", class = "sd")`,
-#' replaces the default of that class; a `prior` for one random effect is
-#' added, and the other effects keep the default. Its `group` is a term of the
-#' printed model formula: for the persons of a p x i design,
-#' `brms::set_prior("normal(0, 1)", class = "sd", group = "p")` in
-#' [g_study_general()] and `group = "P"` in [g_study()], which writes the
-#' formula with `P`, `F1`, and `F2`. An interaction is written as in the
-#' formula, such as `"P:F1"`. The printed result lists the priors used.
+#' With `method = "bayes"`, [brms::brm()] (Bürkner, 2017) fits the model of
+#' `method = "reml"` by Markov chain Monte Carlo. It
+#' needs the brms package and a C++ toolchain. The default is 4 chains of 4000
+#' iterations, half of them warmup, with
+#' `control = list(adapt_delta = 0.99, max_treedepth = 12)`; `bayes_options`
+#' changes these settings.
 #'
-#' The reported estimates are posterior medians, the standard errors posterior
-#' standard deviations, and the credible intervals equal-tailed, in columns
-#' named for the level in percent: `lower_95` and `upper_95` for a `level` of
-#' 0.95. Each row summarizes the draws of its own quantity, so the median of a
-#' sum is not the sum of the medians. An effect with few levels, such as 2 or
-#' 3, has a wide interval, and its median depends on the prior and can be far
-#' from the REML estimate; the printed result names the effects with fewer
-#' than 5 levels. `variance_component_draws` holds the draws of the fitted
-#' components; with `fixed`, the reported components apply Eq. 3.34 to each
-#' draw.
+#' Each standard deviation, the residual included, has a half Student-t prior
+#' with 3 degrees of freedom and scale equal to the standard deviation of the
+#' scores. The grand mean has the default prior of brms, and the effects of
+#' facets in `fixed` have flat priors. The `prior` in `bayes_options`, made
+#' with [brms::set_prior()], replaces the default for all random effects
+#' (`class = "sd"`) or the residual (`class = "sigma"`), or sets the prior of
+#' one random effect, whose `group` is its term in the printed model formula:
+#' `brms::set_prior("normal(0, 1)", class = "sd", group = "p")`. In
+#' [g_study()] the terms are written with `P`, `F1`, and `F2`.
 #'
-#' D studies from a Bayesian G study apply every step to each posterior draw,
-#' so the intervals of G and Phi follow from the draws, without the delta
-#' method. Their intervals have the `level` of the G study; the draws they
-#' return give other intervals. [find_d_designs()] can select D studies by the
-#' posterior probability of meeting a target. The printed result gives the
-#' largest R-hat and the smallest effective sample size of the standard
-#' deviations, the smaller of the bulk and tail effective sample sizes. An
-#' R-hat above 1.01, an effective sample size below 400, a divergent
-#' transition, or a warning from brms is reported under the estimates and
-#' calls for more iterations or a larger `adapt_delta`.
+#' Estimates are posterior medians, standard errors are posterior standard
+#' deviations, and the columns `lower` and `upper` bound equal-tailed credible
+#' intervals. With `fixed`, Eq. 3.34 is applied to each draw. D studies are
+#' computed for each draw, which gives the credible intervals of G and Phi,
+#' and [find_d_designs()] can select D studies by the posterior probability
+#' of meeting a target. The variance of an effect with few levels has a wide
+#' interval and depends on its prior; the printed result names the effects
+#' with fewer than 5 levels.
 #'
-#' Before it compiles a model, Stan can print compiler output that looks like
-#' an error, such as a header file that is not found. The fit is not affected
-#' when the estimates are returned.
+#' The printed result gives the largest R-hat, the smallest effective sample
+#' size, and the number of divergent transitions, with the warnings of brms.
+#' An R-hat above 1.01 or an effective sample size below 400 calls for more
+#' iterations, and divergent transitions for a larger `adapt_delta`, such as
+#' `bayes_options = list(control = list(adapt_delta = 0.999))`.
 #'
 #' @returns An object of class `g_study_general`, a list with the following
 #'   elements:
@@ -486,13 +454,12 @@
 #'   \item{\code{variance_components}}{A data frame of reported variance
 #'     components and standard errors, with effect labels built from the
 #'     data's column names. With `fixed`, the rows of the effects whose facets
-#'     are all fixed are `NA`. With `method = "bayes"`, two more columns give
-#'     the credible intervals.}
+#'     are all fixed are `NA`. With `method = "bayes"`, `lower` and `upper`
+#'     are the bounds of the credible intervals.}
 #'   \item{\code{variance_component}, \code{variance_component_se},
 #'     \code{variance_component_vcov}}{The fitted variance components,
 #'     their standard errors, and the covariance matrix used by
-#'     [d_study_general()]. With `method = "bayes"`, the medians, standard
-#'     deviations, and covariance matrix of the posterior draws.}
+#'     [d_study_general()].}
 #'   \item{\code{method}}{The estimation method.}
 #'   \item{\code{anova_table}}{With `method = "anova"`, a data frame of
 #'     degrees of freedom, T terms (Brennan, 2001, Eq. 7.1), sums of squares,
@@ -501,20 +468,18 @@
 #'   \item{\code{ems_coefficients}}{With `method = "anova"`, the matrix whose
 #'     row alpha and column beta give the coefficient of sigma^2(beta) in the
 #'     expected mean square of alpha.}
-#'   \item{\code{variance_component_draws}}{With `method = "bayes"`, a
+#'   \item{\code{variance_component_draws}}{With `method = "bayes"`, the
 #'     matrix of posterior draws of the fitted components, one column per
-#'     effect, which [d_study_general()] uses.}
-#'   \item{\code{bayes_settings}}{With `method = "bayes"`, a list of
-#'     `prior_lines`, the priors as they are printed; `prior_scale`, the scale
-#'     of the default priors; `level`; and `n_levels`, the number of levels of
-#'     each random effect.}
-#'   \item{\code{fit}}{The fitted `lmer` model, or the `brmsfit` with
-#'     `method = "bayes"`.}
+#'     effect.}
+#'   \item{\code{bayes_settings}}{With `method = "bayes"`, the priors, the
+#'     level of the credible intervals, and the effects with fewer than 5
+#'     levels.}
+#'   \item{\code{fit}}{The fitted `lmer` or `brms` model.}
 #'   \item{\code{fit_diagnostics}}{Singularity and convergence information,
 #'     with messages and warnings from `lmer`. With `method = "bayes"`, the
-#'     largest R-hat, the smallest effective sample size, the number of
-#'     divergent transitions, the sampler settings, `issues`, the sentences
-#'     that are printed for them, and messages and warnings from brms.}
+#'     number of draws, the largest R-hat and smallest effective sample size
+#'     of the standard deviations, the number of divergent transitions, and
+#'     the warnings of brms.}
 #'   \item{Design information}{\code{g_design}, the design string;
 #'     \code{parents}, the facets each facet is nested within;
 #'     \code{facet_columns}, \code{formula}, \code{fixed_facets}, and
@@ -569,8 +534,7 @@
 #' # the analogous ANOVA estimates (Sec. 7.1.3).
 #' g_study_general(brennan_p_x_i_in_h_unbalanced, design = "p x (i:h)", method = "anova")
 #'
-#' # Bayesian estimates for p x (r:t) (Table 3.4), which need brms and a C++
-#' # toolchain.
+#' # Bayesian estimates for p x (r:t) (Table 3.4).
 #' \dontrun{
 #' g_study_general(
 #'   brennan_p_x_r_in_t, design = "p x (r:t)", method = "bayes",
@@ -583,16 +547,18 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
                             fixed = NULL, method = c("reml", "anova", "bayes"),
                             bayes_options = NULL) {
   method <- match.arg(method)
-  return(.fit_g_study(data, design, facets, score_column, fixed, method, bayes_options))
+  return(.fit_g_study(
+    data, design, facets, score_column, fixed, method, bayes_options = bayes_options
+  ))
 }
 
 # The G study of g_study_general(). g_study() also gives `model_names`.
-.fit_g_study <- function(data, design, facets, score_column, fixed, method, bayes_options,
-                         model_names = NULL) {
+.fit_g_study <- function(data, design, facets, score_column, fixed, method,
+                         model_names = NULL, bayes_options = NULL) {
   if (method == "bayes") {
     bayes_options <- .resolve_bayes_options(bayes_options)
   } else if (!is.null(bayes_options)) {
-    stop("bayes_options is only used with method = \"bayes\".", call. = FALSE)
+    stop("bayes_options is for method = \"bayes\".", call. = FALSE)
   }
   design <- .build_g_study_design(design, facets, score_column, model_names)
   fixed_facets <- .resolve_fixed_facets(fixed, design)
@@ -627,42 +593,32 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
   ems_coefficients <- NULL
   draws <- NULL
   bayes_settings <- NULL
-  # REML and Bayesian estimation fit the same model.
-  if (method %in% c("reml", "bayes")) {
+  if (method != "anova") {
     formula <- .lmer_formula(
       "score", design$lmer_terms[design$random_effects], design$lmer_terms[fixed_effects]
     )
     model_data <- dat_for_lmer
     names(model_data) <- c("score", unname(design$model_names[names(design$facet_columns)]))
-  }
-
-  if (method == "reml") {
-    fit_result <- .fit_lmer_with_diagnostics(formula, model_data)
-    fit <- fit_result$fit
-    fit_diagnostics <- fit_result$diagnostics
-    components <- .extract_variance_components(fit, design)
-  } else if (method == "bayes") {
-    if (!is.numeric(observed$score)) {
-      stop(
-        "method = \"bayes\" requires numeric scores, but the score column, ",
-        design$score_column, ", is of class ", class(observed$score)[[1]], ".",
-        call. = FALSE
-      )
+    if (method == "bayes") {
+      fit_result <- .fit_brms(formula, model_data, bayes_options)
+    } else {
+      fit_result <- .fit_lmer_with_diagnostics(formula, model_data)
     }
-    .check_prior_groups(bayes_options$prior, design$lmer_terms[design$random_effects])
-    prior_scale <- .resolve_prior_scale(observed$score, bayes_options$prior_scale)
-    .check_brms_installed()
-    fit_result <- .fit_brms_with_diagnostics(formula, model_data, bayes_options, prior_scale)
     fit <- fit_result$fit
     fit_diagnostics <- fit_result$diagnostics
-    draws <- .extract_variance_component_draws(fit, design)
-    components <- .posterior_components(draws)
-    bayes_settings <- list(
-      prior_lines = .brms_prior_lines(fit, prior_scale),
-      prior_scale = prior_scale,
-      level = bayes_options$level,
-      n_levels = .effect_levels(design$random_effects, observed_design)
-    )
+    if (method == "bayes") {
+      draws <- .variance_component_draws(fit, design)
+      components <- list(
+        vc = .draw_medians(draws), se = apply(draws, 2, sd), vcov = cov(draws)
+      )
+      bayes_settings <- list(
+        prior = .brms_prior_table(fit),
+        level = bayes_options$level,
+        few_levels = .few_levels(fit, design)
+      )
+    } else {
+      components <- .extract_variance_components(fit, design)
+    }
   } else {
     anova <- .anova_table(observed, effect_names)
     .check_anova_df(anova, effect_labels)
@@ -682,18 +638,14 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     )
   }
 
-  # The reported components are those of Eq. 3.34 for the fixed facets. The
-  # Bayesian estimates summarize the draws after Eq. 3.34 is applied to each
-  # draw.
   reported <- components
-  interval_bounds <- NULL
-  if (method == "bayes") {
-    weights <- .mixed_model_weights(fitted_effects, fixed_facets, sample_sizes)
-    reported_summary <- .draw_summary(draws %*% t(weights), bayes_options$level)
-    reported <- list(vc = reported_summary$estimate, se = reported_summary$se)
-    interval_bounds <- reported_summary[c("lower", "upper")]
-  } else if (length(fixed_facets) > 0) {
+  reported_draws <- draws
+  if (length(fixed_facets) > 0) {
     reported <- .mixed_model_components(components, fixed_facets, sample_sizes)
+    if (method == "bayes") {
+      reported_draws <- draws %*% t(reported$weights)
+      reported$vc <- .draw_medians(reported_draws)
+    }
   }
 
   # ANOVA estimates below zero are set to zero after Eq. 3.34, which uses them
@@ -712,10 +664,7 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     row.names = NULL
   )
   if (method == "bayes") {
-    vc_table <- .add_interval_columns(
-      vc_table, interval_bounds$lower[effect_names], interval_bounds$upper[effect_names],
-      bayes_options$level
-    )
+    vc_table <- .add_intervals(vc_table, reported_draws, bayes_options$level)
   }
 
   # variance_component holds the fitted components, the input to
@@ -781,15 +730,14 @@ print.g_study_general <- function(x, ..., digits = 7) {
 }
 
 # The printed estimation step of a G study: the lmer formula, with the priors
-# and sampler settings of a Bayesian fit, or the ANOVA table and expected mean
-# squares.
+# of a Bayesian fit, or the ANOVA table and expected mean squares.
 .print_estimation <- function(x, digits) {
-  if (x$method %in% c("reml", "bayes")) {
+  if (x$method != "anova") {
     cat("Model formula:\n")
     cat(paste(deparse(x$formula, width.cutoff = 500), collapse = "\n"), "\n", sep = "")
     if (x$method == "bayes") {
-      cat("\n")
-      .print_brms_settings(x$bayes_settings, x$fit_diagnostics)
+      cat("\nPriors, truncated at zero for sd and sigma:\n")
+      print(x$bayes_settings$prior, row.names = FALSE)
     }
     return(invisible(NULL))
   }
@@ -802,13 +750,16 @@ print.g_study_general <- function(x, ..., digits = 7) {
   return(invisible(NULL))
 }
 
-# The lmer fit diagnostics; the notes on Bayesian estimates, with the brms
-# fit diagnostics; or a note when an ANOVA estimate of a random effect, one
-# not in `fixed_effects`, is below zero.
+# The lmer fit diagnostics; the notes and diagnostics of Bayesian estimates;
+# or a note when an ANOVA estimate of a random effect, one not in
+# `fixed_effects`, is below zero.
 .print_estimation_notes <- function(x, fixed_effects) {
   if (x$method == "bayes") {
     .print_posterior_note(x$bayes_settings$level)
-    .print_few_levels_note(x$bayes_settings$n_levels, x$variance_components)
+    if (length(x$bayes_settings$few_levels) > 0) {
+      cat("Effects with fewer than 5 levels, whose estimates depend on the priors: ",
+          paste(x$bayes_settings$few_levels, collapse = ", "), "\n", sep = "")
+    }
     .print_brms_fit_diagnostics(x$fit_diagnostics)
     return(invisible(NULL))
   }

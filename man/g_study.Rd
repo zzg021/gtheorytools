@@ -36,19 +36,15 @@ the universe of admissible observations. \code{fully_crossed} allows either
 facet and \code{partially_nested} only \code{f1}. Requires complete, balanced data.}
 
 \item{method}{\code{"reml"} for a random-intercept linear mixed model fitted by
-REML, with standard errors from the observed information, \code{"anova"}
-for estimates from the expected mean squares (see ANOVA estimates), or
-\code{"bayes"} for the same model fitted by Markov chain Monte Carlo with
-brms (see Bayesian estimates).}
+REML, with standard errors from the observed information, \code{"anova"} for
+estimates from the expected mean squares (see ANOVA estimates), or
+\code{"bayes"} for the model of \code{"reml"} fitted by Markov chain Monte Carlo
+(see Bayesian estimates).}
 
-\item{bayes_options}{Optional named list of settings for
-\code{method = "bayes"}: \code{chains} (default 4), \code{iter} (4000), \code{warmup} (half
-of \code{iter}, at least 1), \code{seed} (\code{NA}, a random seed), \code{cores} (1),
-\code{adapt_delta} (0.99), \code{max_treedepth} (12), \code{level} (0.95, the level of
-the credible intervals, which the D studies of this G study also use),
-\code{prior_scale} (the standard deviation of the scores), and \code{prior}, priors
-made with \code{\link[brms:set_prior]{brms::set_prior()}} (see Bayesian estimates). The default,
-\code{NULL}, uses these defaults.}
+\item{bayes_options}{For \code{method = "bayes"}, an optional named list of
+arguments of \code{\link[brms:brm]{brms::brm()}}, such as \code{list(iter = 8000, seed = 1)}, and of
+\code{level}, the level of the credible intervals, .95 by default (see
+Bayesian estimates).}
 }
 \value{
 An object of class \code{g_study}, a list with the following elements:
@@ -57,12 +53,11 @@ An object of class \code{g_study}, a list with the following elements:
 components and standard errors, with effect labels built from the
 data's column names. With \code{fixed}, these are components for the universe
 with that facet fixed; the fixed facet's main-effect row is \code{NA}. With
-\code{method = "bayes"}, two more columns give the credible intervals.}
+\code{method = "bayes"}, \code{lower} and \code{upper} are the bounds of the credible
+intervals.}
 \item{\code{variance_component}, \code{variance_component_se},
 \code{variance_component_vcov}}{The fitted variance components,
-their standard errors, and the covariance matrix used by \code{\link[=d_study]{d_study()}}.
-With \code{method = "bayes"}, the medians, standard deviations, and
-covariance matrix of the posterior draws.}
+their standard errors, and the covariance matrix used by \code{\link[=d_study]{d_study()}}.}
 \item{\code{method}}{The estimation method.}
 \item{\code{anova_table}}{With \code{method = "anova"}, a data frame of
 degrees of freedom, T terms (Brennan, 2001, Eq. 7.1), sums of squares,
@@ -71,20 +66,18 @@ are set to zero.}
 \item{\code{ems_coefficients}}{With \code{method = "anova"}, the matrix whose
 row alpha and column beta give the coefficient of sigma^2(beta) in the
 expected mean square of alpha.}
-\item{\code{variance_component_draws}}{With \code{method = "bayes"}, a
+\item{\code{variance_component_draws}}{With \code{method = "bayes"}, the
 matrix of posterior draws of the fitted components, one column per
 effect.}
-\item{\code{bayes_settings}}{With \code{method = "bayes"}, a list of
-\code{prior_lines}, the priors as they are printed; \code{prior_scale}, the scale
-of the default priors; \code{level}; and \code{n_levels}, the number of levels of
-each random effect.}
-\item{\code{fit}}{The fitted \code{lmer} model, or the \code{brmsfit} with
-\code{method = "bayes"}.}
+\item{\code{bayes_settings}}{With \code{method = "bayes"}, the priors, the
+level of the credible intervals, and the effects with fewer than 5
+levels.}
+\item{\code{fit}}{The fitted \code{lmer} or \code{brms} model.}
 \item{\code{fit_diagnostics}}{Singularity and convergence information,
 with messages and warnings from \code{lmer}. With \code{method = "bayes"}, the
-largest R-hat, the smallest effective sample size, the number of
-divergent transitions, the sampler settings, \code{issues}, the sentences
-that are printed for them, and messages and warnings from brms.}
+number of draws, the largest R-hat and smallest effective sample size
+of the standard deviations, the number of divergent transitions, and
+the warnings of brms.}
 \item{Design information}{\code{g_design}, \code{design_label},
 \code{formula}, \code{n_facets}, \code{facet_columns},
 \code{fixed_facet}, and \code{sample_sizes}, which is \code{NA} for a
@@ -102,8 +95,7 @@ Elements for the other methods are \code{NULL}.
 \description{
 Estimates the variance components of a one- or two-facet G study, with
 persons as the object of measurement, by REML with \code{\link[lme4:lmer]{lme4::lmer()}}, from the
-ANOVA expected mean squares, or by Markov chain Monte Carlo with
-\code{\link[brms:brm]{brms::brm()}}.
+ANOVA expected mean squares, or by Bayesian estimation with \code{\link[brms:brm]{brms::brm()}}.
 }
 \details{
 P, F1, and F2 correspond to the columns named by \code{p}, \code{f1}, and \code{f2}.
@@ -144,46 +136,37 @@ larger by a factor of up to sqrt((df + 2) / df).
 
 \section{Bayesian estimates}{
 
-With \code{method = "bayes"}, the model of \code{method = "reml"} is fitted with
-\code{\link[brms:brm]{brms::brm()}} (Bürkner, 2017), which requires the brms package, version
-2.19.0 or later, and a C++ toolchain for Stan. Each standard deviation, the
-residual included, has a half Student-t prior with 3 degrees of freedom and
-scale \code{prior_scale}. The intercept has the default prior of brms, and with
-\code{fixed}, the fixed effects have flat priors. In \code{bayes_options}, a \code{prior}
-for a whole class, such as \code{brms::set_prior("exponential(1)", class = "sd")},
-replaces the default of that class; a \code{prior} for one random effect is
-added, and the other effects keep the default. Its \code{group} is a term of the
-printed model formula: for the persons of a p x i design,
-\code{brms::set_prior("normal(0, 1)", class = "sd", group = "p")} in
-\code{\link[=g_study_general]{g_study_general()}} and \code{group = "P"} in \code{\link[=g_study]{g_study()}}, which writes the
-formula with \code{P}, \code{F1}, and \code{F2}. An interaction is written as in the
-formula, such as \code{"P:F1"}. The printed result lists the priors used.
+With \code{method = "bayes"}, \code{\link[brms:brm]{brms::brm()}} (Bürkner, 2017) fits the model of
+\code{method = "reml"} by Markov chain Monte Carlo. It
+needs the brms package and a C++ toolchain. The default is 4 chains of 4000
+iterations, half of them warmup, with
+\code{control = list(adapt_delta = 0.99, max_treedepth = 12)}; \code{bayes_options}
+changes these settings.
 
-The reported estimates are posterior medians, the standard errors posterior
-standard deviations, and the credible intervals equal-tailed, in columns
-named for the level in percent: \code{lower_95} and \code{upper_95} for a \code{level} of
-0.95. Each row summarizes the draws of its own quantity, so the median of a
-sum is not the sum of the medians. An effect with few levels, such as 2 or
-3, has a wide interval, and its median depends on the prior and can be far
-from the REML estimate; the printed result names the effects with fewer
-than 5 levels. \code{variance_component_draws} holds the draws of the fitted
-components; with \code{fixed}, the reported components apply Eq. 3.34 to each
-draw.
+Each standard deviation, the residual included, has a half Student-t prior
+with 3 degrees of freedom and scale equal to the standard deviation of the
+scores. The grand mean has the default prior of brms, and the effects of
+facets in \code{fixed} have flat priors. The \code{prior} in \code{bayes_options}, made
+with \code{\link[brms:set_prior]{brms::set_prior()}}, replaces the default for all random effects
+(\code{class = "sd"}) or the residual (\code{class = "sigma"}), or sets the prior of
+one random effect, whose \code{group} is its term in the printed model formula:
+\code{brms::set_prior("normal(0, 1)", class = "sd", group = "p")}. In
+\code{\link[=g_study]{g_study()}} the terms are written with \code{P}, \code{F1}, and \code{F2}.
 
-D studies from a Bayesian G study apply every step to each posterior draw,
-so the intervals of G and Phi follow from the draws, without the delta
-method. Their intervals have the \code{level} of the G study; the draws they
-return give other intervals. \code{\link[=find_d_designs]{find_d_designs()}} can select D studies by the
-posterior probability of meeting a target. The printed result gives the
-largest R-hat and the smallest effective sample size of the standard
-deviations, the smaller of the bulk and tail effective sample sizes. An
-R-hat above 1.01, an effective sample size below 400, a divergent
-transition, or a warning from brms is reported under the estimates and
-calls for more iterations or a larger \code{adapt_delta}.
+Estimates are posterior medians, standard errors are posterior standard
+deviations, and the columns \code{lower} and \code{upper} bound equal-tailed credible
+intervals. With \code{fixed}, Eq. 3.34 is applied to each draw. D studies are
+computed for each draw, which gives the credible intervals of G and Phi,
+and \code{\link[=find_d_designs]{find_d_designs()}} can select D studies by the posterior probability
+of meeting a target. The variance of an effect with few levels has a wide
+interval and depends on its prior; the printed result names the effects
+with fewer than 5 levels.
 
-Before it compiles a model, Stan can print compiler output that looks like
-an error, such as a header file that is not found. The fit is not affected
-when the estimates are returned.
+The printed result gives the largest R-hat, the smallest effective sample
+size, and the number of divergent transitions, with the warnings of brms.
+An R-hat above 1.01 or an effective sample size below 400 calls for more
+iterations, and divergent transitions for a larger \code{adapt_delta}, such as
+\code{bayes_options = list(control = list(adapt_delta = 0.999))}.
 }
 
 \examples{
@@ -219,8 +202,7 @@ g_study(
   design = "partially_nested", method = "anova"
 )
 
-# Bayesian estimates for p x (r:t) (Table 3.4), which need brms and a C++
-# toolchain.
+# Bayesian estimates for p x (r:t) (Table 3.4).
 \dontrun{
 g_study(
   brennan_p_x_r_in_t, p = "p", f1 = "t", f2 = "r", design = "partially_nested",

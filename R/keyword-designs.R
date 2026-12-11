@@ -207,8 +207,7 @@
 #'
 #' Estimates the variance components of a one- or two-facet G study, with
 #' persons as the object of measurement, by REML with [lme4::lmer()], from the
-#' ANOVA expected mean squares, or by Markov chain Monte Carlo with
-#' [brms::brm()].
+#' ANOVA expected mean squares, or by Bayesian estimation with [brms::brm()].
 #'
 #' @inheritParams g_study_general
 #' @param p Name of the person (object of measurement) column.
@@ -250,12 +249,11 @@
 #'     components and standard errors, with effect labels built from the
 #'     data's column names. With `fixed`, these are components for the universe
 #'     with that facet fixed; the fixed facet's main-effect row is `NA`. With
-#'     `method = "bayes"`, two more columns give the credible intervals.}
+#'     `method = "bayes"`, `lower` and `upper` are the bounds of the credible
+#'     intervals.}
 #'   \item{\code{variance_component}, \code{variance_component_se},
 #'     \code{variance_component_vcov}}{The fitted variance components,
-#'     their standard errors, and the covariance matrix used by [d_study()].
-#'     With `method = "bayes"`, the medians, standard deviations, and
-#'     covariance matrix of the posterior draws.}
+#'     their standard errors, and the covariance matrix used by [d_study()].}
 #'   \item{\code{method}}{The estimation method.}
 #'   \item{\code{anova_table}}{With `method = "anova"`, a data frame of
 #'     degrees of freedom, T terms (Brennan, 2001, Eq. 7.1), sums of squares,
@@ -264,20 +262,18 @@
 #'   \item{\code{ems_coefficients}}{With `method = "anova"`, the matrix whose
 #'     row alpha and column beta give the coefficient of sigma^2(beta) in the
 #'     expected mean square of alpha.}
-#'   \item{\code{variance_component_draws}}{With `method = "bayes"`, a
+#'   \item{\code{variance_component_draws}}{With `method = "bayes"`, the
 #'     matrix of posterior draws of the fitted components, one column per
 #'     effect.}
-#'   \item{\code{bayes_settings}}{With `method = "bayes"`, a list of
-#'     `prior_lines`, the priors as they are printed; `prior_scale`, the scale
-#'     of the default priors; `level`; and `n_levels`, the number of levels of
-#'     each random effect.}
-#'   \item{\code{fit}}{The fitted `lmer` model, or the `brmsfit` with
-#'     `method = "bayes"`.}
+#'   \item{\code{bayes_settings}}{With `method = "bayes"`, the priors, the
+#'     level of the credible intervals, and the effects with fewer than 5
+#'     levels.}
+#'   \item{\code{fit}}{The fitted `lmer` or `brms` model.}
 #'   \item{\code{fit_diagnostics}}{Singularity and convergence information,
 #'     with messages and warnings from `lmer`. With `method = "bayes"`, the
-#'     largest R-hat, the smallest effective sample size, the number of
-#'     divergent transitions, the sampler settings, `issues`, the sentences
-#'     that are printed for them, and messages and warnings from brms.}
+#'     number of draws, the largest R-hat and smallest effective sample size
+#'     of the standard deviations, the number of divergent transitions, and
+#'     the warnings of brms.}
 #'   \item{Design information}{\code{g_design}, \code{design_label},
 #'     \code{formula}, \code{n_facets}, \code{facet_columns},
 #'     \code{fixed_facet}, and \code{sample_sizes}, which is `NA` for a
@@ -335,8 +331,7 @@
 #'   design = "partially_nested", method = "anova"
 #' )
 #'
-#' # Bayesian estimates for p x (r:t) (Table 3.4), which need brms and a C++
-#' # toolchain.
+#' # Bayesian estimates for p x (r:t) (Table 3.4).
 #' \dontrun{
 #' g_study(
 #'   brennan_p_x_r_in_t, p = "p", f1 = "t", f2 = "r", design = "partially_nested",
@@ -363,8 +358,8 @@ g_study <- function(data, score_column = "score", p, f1, f2 = NULL, design,
   names(model_names) <- names(facets)
   fixed_symbol <- if (is.null(fixed_facet)) NULL else .keyword_symbols[[fixed_facet]]
   general <- .fit_g_study(
-    data, keyword_design$string, facets, score_column, fixed_symbol, method, bayes_options,
-    model_names
+    data, keyword_design$string, facets, score_column, fixed_symbol, method, model_names,
+    bayes_options = bayes_options
   )
 
   anova_table <- NULL
@@ -372,10 +367,6 @@ g_study <- function(data, score_column = "score", p, f1, f2 = NULL, design,
   if (method == "anova") {
     anova_table <- .rename_effect_table(general$anova_table, effect_map, facet_columns)
     ems_coefficients <- .rename_effect_matrix(general$ems_coefficients, effect_map)
-  }
-  bayes_settings <- general$bayes_settings
-  if (method == "bayes") {
-    bayes_settings$n_levels <- .rename_effect_vector(bayes_settings$n_levels, effect_map)
   }
   observed_design <- general$observed_design[names(facets)]
   names(observed_design) <- names(facet_columns)
@@ -408,7 +399,7 @@ g_study <- function(data, score_column = "score", p, f1, f2 = NULL, design,
     variance_component_draws = .rename_effect_matrix(
       general$variance_component_draws, effect_map
     ),
-    bayes_settings = bayes_settings
+    bayes_settings = general$bayes_settings
   )
   class(result) <- "g_study"
   return(result)
@@ -633,8 +624,8 @@ print.g_study <- function(x, ..., digits = 7) {
 #' Computes D-study variance components, error variances, and the
 #' generalizability (G) and dependability (Phi) coefficients for one set of
 #' facet sample sizes. Standard errors use the G-study covariance matrix
-#' and the delta method. From a G study with `method = "bayes"`, every step
-#' is applied to each posterior draw, and the draws are summarized.
+#' and the delta method. From a G study with `method = "bayes"`, the D study is
+#' computed for each posterior draw.
 #'
 #' @inheritParams d_study_general
 #' @param g_study_result The object returned by [g_study()].
@@ -658,14 +649,12 @@ print.g_study <- function(x, ..., digits = 7) {
 #' \describe{
 #'   \item{\code{coefficient_results}}{A data frame with estimates and
 #'     standard errors for `tau`, `delta`, `Delta`, `G`, and `Phi`. From a G
-#'     study with `method = "bayes"`, the estimates are posterior medians, the
-#'     standard errors posterior standard deviations, and two more columns,
-#'     `lower_95` and `upper_95` for a level of 0.95, give the credible
-#'     intervals; the two tables of components have them too.}
+#'     study with `method = "bayes"`, this table and the tables of components
+#'     give posterior medians, posterior standard deviations, and the bounds
+#'     of the credible intervals, `lower` and `upper`.}
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
-#'     `method = "bayes"`, a matrix of the posterior draws of `tau`, `delta`,
-#'     `Delta`, `G`, and `Phi`, and the level of the credible intervals;
-#'     otherwise `NULL`.}
+#'     `method = "bayes"`, the matrix of posterior draws of `tau`, `delta`,
+#'     `Delta`, `G`, and `Phi`, and the level of the credible intervals.}
 #'   \item{\code{single_obs_results}}{A data frame of single-observation
 #'     variance components and standard errors.}
 #'   \item{\code{d_mean_results}}{A data frame of mean-score variance
@@ -796,10 +785,9 @@ print.d_study <- function(x, ..., digits = 7) {
 #'     columns posterior standard deviations, and `lower_G`, `upper_G`,
 #'     `lower_Phi`, and `upper_Phi` the bounds of the credible intervals.}
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
-#'     `method = "bayes"`, a list with one matrix of posterior draws of
-#'     `tau`, `delta`, `Delta`, `G`, and `Phi` per D study, `NULL` for a D
-#'     study that failed, and the level of the credible intervals; otherwise
-#'     `NULL`.}
+#'     `method = "bayes"`, a list with the matrix of posterior draws of `tau`,
+#'     `delta`, `Delta`, `G`, and `Phi` of each D study, and the level of the
+#'     credible intervals.}
 #'   \item{Design information}{\code{g_design}, \code{d_design},
 #'     \code{d_nesting}, \code{universe_sizes},
 #'     \code{facet_columns}, and \code{fixed_facet}, which apply to all rows.}

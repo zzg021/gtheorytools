@@ -28,6 +28,6 @@
 #' @importFrom methods new
 #' @importFrom stats as.formula cov formula gaussian median model.frame optimHess
 #'   quantile sd sigma
-#' @importFrom utils combn
+#' @importFrom utils combn modifyList
 #' @keywords internal
 "_PACKAGE"
