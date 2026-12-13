@@ -13,12 +13,16 @@ home:
 
 navbar:
   structure:
-    left: [get_started, reference]
+    left: [intro, articles, reference]
     right: [search, github]
-  components:
-    get_started:
-      text: Get started
-      href: index.html#quick-start
+
+articles:
+  - title: Articles
+    navbar: ~
+    contents:
+      - design-strings
+      - multivariate
+      - dichotomous-ordinal
 
 reference:
   - title: One- and two-facet designs
@@ -41,6 +45,13 @@ reference:
     desc: Select candidate designs that meet a coefficient target.
     contents:
       - find_d_designs
+  - title: Plots
+    desc: >
+      Plot the variance components of a G study and the coefficients of
+      compared D studies.
+    contents:
+      - plot.g_study_general
+      - plot.d_study_comparison_general
   - title: Example data
     desc: Synthetic data sets from Brennan (2001).
     contents:
@@ -51,3 +62,6 @@ reference:
       - brennan_i_in_p_unbalanced
       - brennan_p_x_i_in_h_unbalanced
       - brennan_p_x_i_missing
+      - brennan_p_x_i_x_v
+      - brennan_p_x_i_x_v_missing
+      - brennan_p_x_i_in_h_x_v_unbalanced

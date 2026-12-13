@@ -267,19 +267,9 @@
   n_effects <- length(effect_names)
   facet_sets <- lapply(effect_names, .parse_effect)
   names(facet_sets) <- effect_names
-  lower_effects <- .lower_effects(facet_sets)
   traces <- .anova_traces(dat, effect_names, facet_sets)
 
-  # Coefficients of the T terms in each sum of squares.
-  t_sets <- c("mean", effect_names)
-  ss_weights <- matrix(0, nrow = n_effects, ncol = n_effects + 1, dimnames = list(effect_names, t_sets))
-  for (effect in effect_names[order(lengths(facet_sets))]) {
-    ss_weights[effect, effect] <- 1
-    ss_weights[effect, "mean"] <- -1
-    ss_weights[effect, ] <- ss_weights[effect, ] -
-      colSums(ss_weights[lower_effects[[effect]], , drop = FALSE])
-  }
-
+  ss_weights <- .ss_weights(effect_names)
   estimate_weights <- solve(ems_coefficients) %*% diag(1 / df, nrow = n_effects)
   g_matrix <- matrix(0, nrow = n_effects^2, ncol = n_effects^2)
   for (k in seq_len(n_effects)) {

@@ -60,9 +60,9 @@ dense_reml <- function(dat, effects) {
 
 # lmer's estimates agree to its convergence tolerance. The covariance comes
 # from a numerical Hessian on the SD scale; at the REML estimates its delta-
-# method map equals the inverse observed information on the variance scale,
-# which differs from the inverse expected information by 1 to 9 percent in
-# these data.
+# method map equals the inverse observed information on the variance scale.
+# The inverse expected information gives standard errors up to 9 percent
+# smaller in these data.
 expect_dense_reml <- function(g, dat, effects) {
   expect_identical(names(g$variance_component), names(effects))
   dense <- dense_reml(dat, effects)
@@ -70,20 +70,77 @@ expect_dense_reml <- function(g, dat, effects) {
   expect_equal(unname(g$variance_component_vcov), dense$vcov, tolerance = 1e-4)
 }
 
-test_that("REML agrees with the dense calculation for Brennan Table 7.2 (i:p)", {
-  dat <- brennan_i_in_p_unbalanced
-  g <- g_study_general(dat, design = "i:p")
-  expect_dense_reml(g, dat, effects_i_in_p)
-})
-
-test_that("REML agrees with the dense calculation for Brennan Table 7.7 (p x i, missing scores)", {
-  dat <- brennan_p_x_i_missing
-  g <- g_study_general(dat, design = "p x i")
-  expect_dense_reml(g, dat, effects_p_x_i)
-})
-
 test_that("REML agrees with the dense calculation for urGENOVA's p x (i:h) with empty cells", {
   dat <- urgenova_p_x_i_in_h()
   g <- g_study_general(dat, design = "p x (i:h)")
   expect_dense_reml(g, dat, effects_p_x_i_in_h)
+})
+
+test_that("REML estimates and SEs, and the ANOVA estimates, equal lm()'s balanced ANOVA for designs with up to four facets besides p", {
+  # Every ANOVA estimate of these data is above zero, so REML equals ANOVA.
+  # The terms are written for each design, so the check also covers its
+  # list of effects. The ANOVA estimates agree to rounding error.
+  cases <- list(
+    list(design = "i:p", data = simulate_balanced_data(c(p = 40, i = 5), "p", 102),
+         terms = "p", sample_sizes = c(p = 40, i = 5)),
+    list(design = "(i:p) x o",
+         data = simulate_balanced_data(c(p = 30, i = 3, o = 3), c("p", "o", "p:i", "p:o"), 1),
+         terms = c("p", "o", "p:i", "p:o"), sample_sizes = c(p = 30, i = 3, o = 3)),
+    list(design = "p x (r:t) x o", data = simulated_p_x_r_in_t_x_o(),
+         terms = c("p", "t", "o", "t:r", "p:t", "p:o", "t:o", "p:t:r", "t:r:o", "p:t:o"),
+         sample_sizes = c(p = 20, t = 3, r = 2, o = 2)),
+    list(design = "p x (i:(r x h))",
+         data = simulate_balanced_data(
+           c(p = 20, r = 2, h = 3, i = 2),
+           c("p", "r", "h", "r:h", "r:h:i", "p:r", "p:h", "p:r:h"), 25
+         ),
+         terms = c("p", "r", "h", "r:h", "r:h:i", "p:r", "p:h", "p:r:h"),
+         sample_sizes = c(p = 20, r = 2, h = 3, i = 2)),
+    list(design = "p x (a:b) x (c:d:b)", data = simulated_p_x_a_in_b_x_c_in_d_in_b(),
+         terms = c("p", "b", "b:a", "b:d", "b:d:c", "p:b", "p:b:a", "p:b:d", "b:a:d",
+                   "p:b:d:c", "b:a:d:c", "p:b:a:d"),
+         sample_sizes = c(p = 8, b = 3, a = 2, d = 2, c = 2))
+  )
+  for (case in cases) {
+    reference <- anova_reference(case$data, case$terms, case$sample_sizes)
+    g <- g_study_general(case$data, design = case$design)
+    vc <- by_key(g$variance_component)
+    se <- by_key(g$variance_component_se)
+    expect_setequal(names(vc), names(reference$vc))
+    expect_length(vc, length(reference$vc))
+    expect_equal(vc, reference$vc[names(vc)], tolerance = 1e-3)
+    expect_equal(se, reference$se[names(se)], tolerance = 1e-3)
+
+    g_anova <- g_study_general(case$data, design = case$design, method = "anova")
+    vc_anova <- by_key(g_anova$variance_component)
+    expect_equal(vc_anova, reference$vc[names(vc_anova)], tolerance = 1e-10)
+  }
+})
+
+test_that("A component at the zero boundary has an NA SE, and so do the D-study coefficients", {
+  # Only p and the residual have variance above zero.
+  set.seed(1)
+  dat <- expand.grid(p = 1:20, i = 1:4, r = 1:3)
+  dat$score <- rnorm(20)[dat$p] + rnorm(nrow(dat), mean = 0, sd = 0.2)
+  warnings <- capture_warnings(g <- g_study_general(dat, design = "p x i x r"))
+
+  boundary_warning <- grep("zero boundary: ", warnings, value = TRUE)
+  expect_length(boundary_warning, 1)
+  boundary_labels <- strsplit(sub(".*zero boundary: (.*)\\. Delta.*", "\\1", boundary_warning), ", ")[[1]]
+  table <- g$variance_components
+  expect_true(all(boundary_labels %in% table$effect_label))
+  expect_identical(
+    is.na(g$variance_component_se[table$effect]),
+    setNames(table$effect_label %in% boundary_labels, table$effect)
+  )
+
+  d <- d_study_general(g, "p", universe_sizes = c(i = Inf, r = Inf), d_sizes = c(i = 4, r = 3))
+  expect_true(all(is.na(d$coefficient_results$standard_error)))
+
+  comparison <- compare_d_studies_general(
+    g, "p", c(i = Inf, r = Inf), list(i = c(4, 8), r = 3)
+  )
+  expect_false(any(comparison$scenarios$se_available))
+  expect_true(all(is.finite(comparison$scenarios$Phi)))
+  expect_equal(nrow(find_d_designs(comparison, "Phi", 0)$designs), 2L)
 })

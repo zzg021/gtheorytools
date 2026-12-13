@@ -78,9 +78,17 @@
     character(1)
   )
 
+  # The last effect contains every facet. Its logistic residual stays error
+  # for any universe sizes, separately from the modeled components.
+  latent_residual <- numeric(length(effects))
+  names(latent_residual) <- effects
+  if (.latent_response(g_study_result$family)) {
+    latent_residual[length(effects)] <- pi^2 / 3
+  }
   weights <- .single_obs_weights(effects, universe_values, object_of_measurement)
   single_obs <- matrix(
-    weights %*% variance_component, nrow = 1, dimnames = list(NULL, effects)
+    weights %*% (variance_component - latent_residual) + latent_residual,
+    nrow = 1, dimnames = list(NULL, effects)
   )
   single_obs_cov <- NULL
   if (se_available) {
@@ -114,19 +122,16 @@
     single_obs = single_obs,
     single_obs_cov = single_obs_cov,
     single_obs_results = single_obs_results,
+    latent_residual = latent_residual,
     single_obs_draws = single_obs_draws,
     level = level
   ))
 }
 
-# The D study that repeats the G-study pattern of unbalanced data: its
-# mean-score multipliers and relative-error weights. Unequal numbers of
-# conditions make the finite-universe factors (1 - n'/N') differ across
-# levels, so every facet is random, and the pattern belongs to the G-study
-# design.
-.pattern_d_study <- function(prepared) {
-  g_study_result <- prepared$g_study_result
-  design <- prepared$design
+# A D study that repeats the G-study pattern of unbalanced data has the
+# G-study design and every facet random: unequal numbers of conditions make
+# the finite-universe factors (1 - n'/N') differ across levels.
+.check_pattern_d_study <- function(design, universe_sizes) {
   same_nesting <- vapply(
     names(design$g_parents),
     function(facet) setequal(design$d_parents[[facet]], design$g_parents[[facet]]),
@@ -140,7 +145,7 @@
       call. = FALSE
     )
   }
-  if (any(is.finite(prepared$universe_sizes))) {
+  if (any(is.finite(universe_sizes))) {
     stop(
       "Without d_sizes, the D study repeats the G-study pattern of these ",
       "unbalanced data, which requires every universe size to be Inf. Give ",
@@ -148,6 +153,14 @@
       call. = FALSE
     )
   }
+  return(invisible(NULL))
+}
+
+# The D study that repeats the G-study pattern of unbalanced data: its
+# mean-score multipliers and relative-error weights.
+.pattern_d_study <- function(prepared) {
+  g_study_result <- prepared$g_study_result
+  .check_pattern_d_study(prepared$design, prepared$universe_sizes)
 
   object_of_measurement <- prepared$object_of_measurement
   multipliers <- .pattern_multipliers(
@@ -204,7 +217,12 @@
     facet_status, universe_values, d_values, g_study_result$fixed_facets, shown_names
   )
 
-  d_mean <- .d_mean_vc(prepared$single_obs, multiplier)
+  residual_multiplier <- multiplier[colnames(prepared$single_obs)]
+  if (!is.null(d_sizes)) {
+    residual_multiplier <- 1 / prod(d_values)
+  }
+  d_mean <- .d_mean_vc(prepared$single_obs - prepared$latent_residual, multiplier)
+  d_mean[1, ] <- d_mean[1, ] + prepared$latent_residual * residual_multiplier
   d_mean_cov <- NULL
   if (!is.null(prepared$single_obs_cov)) {
     d_mean_cov <- .d_mean_vcov(prepared$single_obs, prepared$single_obs_cov, multiplier)
@@ -233,6 +251,14 @@
       coefficient_results, coefficient_draws, prepared$level
     )
   }
+  eap_note <- NULL
+  if (.has_eap_reliability(g_study_result)) {
+    eap_row <- .eap_coefficient(
+      g_study_result, object_of_measurement, d_values, prepared$se_available
+    )
+    coefficient_results <- rbind(coefficient_results, eap_row)
+    eap_note <- .eap_note(g_study_result, object_of_measurement)
+  }
 
   result <- list(
     g_design = prepared$design$g_design,
@@ -253,6 +279,8 @@
     facet_status = facet_status,
     facet_labels = facet_labels,
     se_available = prepared$se_available,
+    family = g_study_result$family,
+    eap_note = eap_note,
     coefficient_draws = coefficient_draws,
     level = prepared$level
   )
@@ -285,6 +313,10 @@
 #'   `"p x (i:o)"`. Defaults to the G-study design, and may be more nested:
 #'   each facet is nested within at least the facets it is nested within in
 #'   the G study.
+#' @param weights For a G study with variables, the weights of the variables
+#'   in the composite, in the order of the variables or named by them. The
+#'   default is proportional to the number of conditions of each variable in
+#'   the D study (see Multivariate D studies).
 #'
 #' @section Coefficients:
 #' The output labels `tau`, `delta`, and `Delta` denote universe-score
@@ -325,14 +357,69 @@
 #' relative error when the levels have different patterns, as with missing
 #' scores (Eq. 7.45).
 #'
+#' @section Multivariate D studies:
+#' For a G study with variables, each element of the matrices of
+#' universe-score, relative-error, and absolute-error components over the
+#' variables (Brennan, 2001, Sec. 10.1) is computed as in a univariate D
+#' study: a variance with the sizes of its variable, and a covariance with
+#' the sizes of the linked facets. A facet nested within the variables in the
+#' D study may have a size for each variable, named by the levels of the
+#' variable facet, as in `d_sizes = list(i = c("1" = 3, "2" = 4, "3" = 3))`;
+#' `universe_sizes` takes the same form. In a more nested `d_design`, a
+#' facet may become nested within the variables, as in `"p x (i:v)"` from
+#' `"p x i x v"`, and the covariance components of its effects drop out.
+#'
+#' `d_sizes = NULL` repeats the G study. For unbalanced data it repeats the
+#' pattern of scores, with every universe size `Inf` and `d_design` the
+#' G-study design (Brennan, 2001, Sec. 11.2). Each variable then has the D
+#' study of its scores (see Unbalanced data). Covariances use the pattern
+#' over the levels of the object of measurement with scores on both
+#' variables, as in Brennan's Eq. 11.47.
+#'
+#' The composite of the variables with weights w has universe-score variance
+#' \eqn{w' \Sigma_\tau w}{w' Sigma_tau w}, and its error variances and
+#' coefficients are formed in the same way (Eqs. 10.25 to 10.33). By default
+#' the weights are proportional to the number of conditions of each
+#' variable, the product of n' over the facets nested within the variables
+#' or, with the G-study pattern, the number of their distinct conditions in
+#' the data, and so are equal when every facet is linked. Any weights may
+#' be given, such as `c(1, -1)` for a difference score. The composite of
+#' each effect is computed from the estimates as computed and set to zero
+#' when below zero.
+#' The effective weight of a variable is its share of the composite variance
+#' (Eq. 10.34).
+#'
+#' @section Dichotomous and ordinal scores:
+#' With `family = "binomial"` or `"ordinal"` in the G study, the D study
+#' describes the mean latent response: `tau`, `delta`, and `Delta` are in
+#' squared logits, and G and Phi are its coefficients (Choi, 2013,
+#' Eqs. 28-32). The logistic residual \eqn{\pi^2 / 3} has SE zero and
+#' contributes to both error variances, divided by the number of scores per
+#' object, including when every facet is fixed.
+#'
+#' In `p x i` and `i:p`, `EAP` is the reliability of the posterior mean of
+#' the object's effect given its total score,
+#' \deqn{\frac{\mathrm{Var}(E[\theta \mid T])}{\sigma^2(p)},}{
+#'   Var(E[theta | T]) / sigma^2(p),}
+#' the squared correlation of the effect with its posterior mean. With items
+#' fixed in the G study, it is for those items; with random items, it is
+#' averaged over forms of n' items with known effects. In `i:p` fitted in
+#' the G study, the scores share one distribution given the person effect.
+#' With the G-study pattern, it is also averaged over the numbers of scores
+#' per person.
+#' For ordinal scores, the total is the sum of the category numbers, and
+#' `EAP` is the reliability of the estimate read from a table of total
+#' scores.
+#'
 #' @returns An object of class `d_study_general`, a list with the following
 #'   elements:
 #' \describe{
 #'   \item{\code{coefficient_results}}{A data frame with estimates and
-#'     standard errors for `tau`, `delta`, `Delta`, `G`, and `Phi`. From a G
-#'     study with `method = "bayes"`, this table and the tables of components
-#'     give posterior medians, posterior standard deviations, and the bounds
-#'     of the credible intervals, `lower` and `upper`.}
+#'     standard errors for `tau`, `delta`, `Delta`, `G`, and `Phi`, and for
+#'     `EAP` where it is defined (see Dichotomous and ordinal scores). From a
+#'     G study with `method = "bayes"`, this table and the tables of
+#'     components give posterior medians, posterior standard deviations, and
+#'     the bounds of the credible intervals, `lower` and `upper`.}
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
 #'     `method = "bayes"`, the matrix of posterior draws of `tau`, `delta`,
 #'     `Delta`, `G`, and `Phi`, and the level of the credible intervals.}
@@ -356,10 +443,44 @@
 #'     unbalanced data.}
 #'   \item{\code{se_available}}{Whether the G-study covariance matrix can
 #'     be used to calculate standard errors.}
+#'   \item{\code{family}}{The family of the G study.}
+#' }
+#'
+#' For a G study with variables, an object of class `d_study_multivariate`,
+#' a list with the following elements:
+#' \describe{
+#'   \item{\code{tau}, \code{delta}, \code{Delta}}{The matrices of
+#'     universe-score, relative-error, and absolute-error variances and
+#'     covariances over the variables, with standard errors in
+#'     \code{tau_se}, \code{delta_se}, and \code{Delta_se}.}
+#'   \item{\code{variable_results}}{A data frame with `tau`, `delta`,
+#'     `Delta`, `G`, and `Phi` for each variable, with standard errors.}
+#'   \item{\code{composite_results}}{A data frame with the same quantities
+#'     for the composite, with standard errors.}
+#'   \item{\code{composite_components}}{A data frame with the composite of
+#'     each effect and its standard error.}
+#'   \item{\code{effective_weights}}{A data frame with the weight of each
+#'     variable and its share of the composite `tau`, `delta`, and `Delta`.}
+#'   \item{\code{d_mean_matrices}, \code{d_mean_se_matrices}}{For each
+#'     D-study effect, the matrix of mean-score components over the variables
+#'     and the matrix of their standard errors.}
+#'   \item{\code{divisors}, \code{delta_shares}}{With the G-study pattern
+#'     of unbalanced data, for each effect the matrix of divisors of the
+#'     G-study components and the matrix of the shares of the mean-score
+#'     components in relative error.}
+#'   \item{Design information}{\code{g_design}, \code{d_design},
+#'     \code{object_of_measurement}, \code{variable_facet},
+#'     \code{variable_levels}, \code{component_mapping}, \code{weights},
+#'     and \code{universe_sizes} and \code{d_sizes}, matrices with a row for
+#'     each variable; `d_sizes` is `NULL` for the G-study pattern.}
 #' }
 #'
 #' @references
 #' Brennan, R. L. (2001). *Generalizability theory*. Springer.
+#'
+#' Choi, J. (2013). *Advances in combining generalizability theory and item
+#' response theory* (Doctoral dissertation, University of California,
+#' Berkeley). <https://escholarship.org/uc/item/7qv174cb>
 #'
 #' @seealso [compare_d_studies_general()] for several sets of sizes.
 #'
@@ -401,9 +522,62 @@
 #'   universe_sizes = c(r = Inf, t = 3), d_sizes = c(r = 4, t = 3)
 #' )
 #'
+#' # Two variables with 8 items, the first weighted three times as much as
+#' # the second (Sec. 10.1.6).
+#' g_v <- g_study_general(
+#'   brennan_p_x_i_x_v, design = "p x i x v", method = "anova", variables = "v"
+#' )
+#' d_study_general(
+#'   g_v, object_of_measurement = "p", universe_sizes = c(i = Inf),
+#'   d_sizes = c(i = 8), weights = c(.75, .25)
+#' )
+#'
+#' # Three variables with 3, 4, and 3 items of their own.
+#' g_h <- g_study_general(
+#'   brennan_p_x_i_in_h_unbalanced, design = "p x (i:h)", method = "anova",
+#'   variables = "h"
+#' )
+#' d_study_general(
+#'   g_h, object_of_measurement = "p", universe_sizes = c(i = Inf),
+#'   d_sizes = list(i = c("1" = 3, "2" = 4, "3" = 3))
+#' )
+#'
+#' # Two variables with unequal numbers of items in three passages (Table
+#' # 11.4): the D study with the G-study pattern of scores.
+#' g_hv <- g_study_general(
+#'   brennan_p_x_i_in_h_x_v_unbalanced, design = "p x (i:(h x v))",
+#'   method = "anova", variables = "v"
+#' )
+#' d_study_general(
+#'   g_hv, object_of_measurement = "p", universe_sizes = c(i = Inf, h = Inf)
+#' )
+#'
+#' # The 0/1 scores of Table 7.7 with the logit model by maximum likelihood,
+#' # and the latent response with 6 items (Choi, 2013, Table 4).
+#' g_logit <- g_study_general(
+#'   brennan_p_x_i_missing, design = "p x i", family = "binomial", method = "ml"
+#' )
+#' d_study_general(
+#'   g_logit, object_of_measurement = "p", universe_sizes = c(i = Inf),
+#'   d_sizes = c(i = 6)
+#' )
+#'
 #' @export
 d_study_general <- function(g_study_result, object_of_measurement, universe_sizes,
-                            d_sizes = NULL, d_design = NULL) {
+                            d_sizes = NULL, d_design = NULL, weights = NULL) {
+  if (inherits(g_study_result, "g_study_multivariate")) {
+    result <- .multivariate_d_study(
+      g_study_result, object_of_measurement, universe_sizes, d_sizes, d_design, weights
+    )
+    return(result)
+  }
+  if (!is.null(weights)) {
+    stop(
+      "weights are those of the variables in a composite and need a G study ",
+      "with variables.",
+      call. = FALSE
+    )
+  }
   prepared <- .prepare_d_study(g_study_result, object_of_measurement, universe_sizes, d_design)
   if (is.null(d_sizes) && g_study_result$balanced) {
     d_sizes <- g_study_result$sample_sizes[prepared$facet_names]
@@ -430,6 +604,9 @@ print.d_study_general <- function(x, ..., digits = 7) {
   cat("D-study design: ", x$d_design, "\n", sep = "")
   cat("Object of measurement: ", x$object_of_measurement, "\n", sep = "")
   cat("Facets: ", paste(x$facet_labels, collapse = "; "), "\n", sep = "")
+  if (.latent_response(x$family)) {
+    cat("Scale: logistic latent response\n")
+  }
   .print_d_study_tables(x, digits)
   return(invisible(x))
 }
@@ -457,6 +634,9 @@ print.d_study_general <- function(x, ..., digits = 7) {
   print(x$coefficient_results, digits = digits, row.names = FALSE)
   if (!is.null(x$coefficient_draws)) {
     .print_posterior_note(x$level)
+  }
+  if (!is.null(x$eap_note)) {
+    cat(x$eap_note, "\n", sep = "")
   }
   return(invisible(NULL))
 }

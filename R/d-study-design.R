@@ -214,7 +214,10 @@
 .check_fixed_facets <- function(facet_status, d_sizes, g_study_result, design) {
   fixed_facets <- names(facet_status)[facet_status == "fixed"]
 
-  if (length(fixed_facets) == length(facet_status)) {
+  # The logistic residual of dichotomous and ordinal scores is error with
+  # every facet fixed.
+  if (length(fixed_facets) == length(facet_status) &&
+      !.latent_response(g_study_result$family)) {
     stop(
       "Every facet has n' = N', so there is no error of measurement. ",
       "At least one facet needs n' < N'.",

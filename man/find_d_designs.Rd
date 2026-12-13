@@ -10,7 +10,8 @@ find_d_designs(comparison, coefficient, target, probability = NULL)
 \item{comparison}{The object returned by \code{\link[=compare_d_studies]{compare_d_studies()}} or
 \code{\link[=compare_d_studies_general]{compare_d_studies_general()}}.}
 
-\item{coefficient}{\code{"G"} or \code{"Phi"} (see \code{\link[=d_study]{d_study()}}).}
+\item{coefficient}{\code{"G"} or \code{"Phi"} (see \code{\link[=d_study]{d_study()}}), or \code{"EAP"} for a
+comparison that reports it (see \code{\link[=d_study_general]{d_study_general()}}).}
 
 \item{target}{A number between 0 and 1. An estimate equal to the target up
 to rounding error, \code{sqrt(.Machine$double.eps)}, qualifies.}
@@ -27,7 +28,7 @@ elements:
 \item{\code{designs}}{The rows of \code{comparison$scenarios} that meet the
 target, in their original order. With \code{probability}, the column
 \code{posterior_probability} gives the probability of meeting the target.}
-\item{\code{coefficient}}{The selected coefficient, \code{"G"} or \code{"Phi"}.}
+\item{\code{coefficient}}{The selected coefficient.}
 \item{\code{target}, \code{probability}}{The minimum coefficient value
 and posterior probability.}
 \item{\code{meets_target}}{Whether each D study meets the target; \code{NA}
@@ -36,9 +37,9 @@ when the coefficient has no finite estimate.}
 }
 }
 \description{
-Returns the D studies in \code{comparison} whose estimated G or Phi is at
-least \code{target}, or, with \code{probability}, whose posterior probability of
-meeting the target is at least \code{probability}.
+Returns the D studies in \code{comparison} whose estimated G, Phi, or EAP
+reliability is at least \code{target}, or, with \code{probability}, whose posterior
+probability of meeting the target is at least \code{probability}.
 }
 \examples{
 # p x (r:t) designs with at most 12 ratings per person (Brennan, 2001,

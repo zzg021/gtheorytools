@@ -219,6 +219,8 @@
 #' @param fixed Optional name of the `f1` or `f2` column of a facet fixed in
 #'   the universe of admissible observations. `fully_crossed` allows either
 #'   facet and `partially_nested` only `f1`. Requires complete, balanced data.
+#' @param method `"reml"` (default) or `"anova"` for estimates from the expected
+#'   mean squares (see ANOVA estimates).
 #'
 #' @details
 #' P, F1, and F2 correspond to the columns named by `p`, `f1`, and `f2`.
@@ -852,6 +854,7 @@ compare_d_studies <- function(g_study_result, universe_sizes, d_sizes,
     d_design = design$d_design,
     d_nesting = design$d_nesting,
     universe_sizes = prepared$universe_sizes,
+    size_columns = facet_names,
     facet_columns = g_study_result$facet_columns,
     fixed_facet = g_study_result$fixed_facet,
     coefficient_draws = general$coefficient_draws,

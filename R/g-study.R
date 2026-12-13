@@ -223,7 +223,7 @@
       "fixed requires complete, balanced data: one non-missing ",
       "score in every cell of the design, with the same number of nested ",
       "conditions in each level of their parents. Unequal numbers within a fixed ",
-      "facet call for a multivariate design.",
+      "facet make a multivariate design: name the facet in variables.",
       call. = FALSE
     )
   }
@@ -235,8 +235,10 @@
 # that add facets of M to A, each divided by the product of n over the added
 # facets. The covariance is W V W', where W holds these weights. The effects
 # whose facets are all in M are quadratic forms of fixed effects, so W has no
-# rows for them. W is returned as `weights`.
-.mixed_model_components <- function(components, fixed_facets, sample_sizes) {
+# rows for them. `constant_effect` names the logistic residual, which stays
+# error and enters no other component. W is returned as `weights`.
+.mixed_model_components <- function(components, fixed_facets, sample_sizes,
+                                    constant_effect = NULL) {
   fitted_effects <- names(components$vc)
   weights <- matrix(
     0,
@@ -250,6 +252,9 @@
     for (source in fitted_effects) {
       source_facets <- .parse_effect(source)
       if (!all(target_facets %in% source_facets)) {
+        next
+      }
+      if (source %in% constant_effect && target != source) {
         next
       }
       extra_facets <- setdiff(source_facets, target_facets)
@@ -342,7 +347,9 @@
 #' Estimates the variance components of a G study with any number of crossed
 #' and nested facets, written as a design string, by REML with [lme4::lmer()]
 #' or from the ANOVA expected mean squares, or by Bayesian estimation with
-#' [brms::brm()].
+#' [brms::brm()]. For dichotomous scores, `family = "binomial"` fits a logit
+#' model, and for ordinal scores `family = "ordinal"` fits a cumulative logit
+#' model.
 #'
 #' @param data A data frame in long format, with one row per score and no
 #'   replicated design cells. Missing scores are dropped.
@@ -356,15 +363,22 @@
 #' @param fixed Optional symbols of nonnested facets fixed in the universe of
 #'   admissible observations, such as `"t"` or `c("b", "c")`. Requires
 #'   complete, balanced data.
-#' @param method `"reml"` for a random-intercept linear mixed model fitted by
-#'   REML, with standard errors from the observed information, `"anova"` for
-#'   estimates from the expected mean squares (see ANOVA estimates), or
-#'   `"bayes"` for the model of `"reml"` fitted by Markov chain Monte Carlo
-#'   (see Bayesian estimates).
+#' @param method `"reml"` (default), or `"anova"` for linear-model estimates
+#'   from the expected mean squares (see ANOVA estimates). For dichotomous
+#'   scores, `"ml"` selects maximum likelihood (see Dichotomous scores).
+#'   `"bayes"` fits the model of `"reml"` by Markov chain Monte Carlo (see
+#'   Bayesian estimates).
 #' @param bayes_options For `method = "bayes"`, an optional named list of
 #'   arguments of [brms::brm()], such as `list(iter = 8000, seed = 1)`, and of
 #'   `level`, the level of the credible intervals, .95 by default (see
 #'   Bayesian estimates).
+#' @param variables Optional symbol of the facet whose levels are the
+#'   variables of a multivariate G study, such as `"v"` (see Multivariate G
+#'   studies).
+#' @param family `"gaussian"` for the linear model, `"binomial"` for
+#'   scores of 0 and 1 and the logit model with normal random effects (see
+#'   Dichotomous scores), or `"ordinal"` for scores in ordered categories and
+#'   the cumulative logit model (see Ordinal scores).
 #'
 #' @details
 #' In `design`, `A:B` nests every facet of A within every facet of B, and a
@@ -417,7 +431,7 @@
 #'
 #' @section Bayesian estimates:
 #' With `method = "bayes"`, [brms::brm()] (Bürkner, 2017) fits the model of
-#' `method = "reml"` by Markov chain Monte Carlo. It
+#' `method = "reml"` to continuous scores by Markov chain Monte Carlo. It
 #' needs the brms package and a C++ toolchain. The default is 4 chains of 4000
 #' iterations, half of them warmup, with
 #' `control = list(adapt_delta = 0.99, max_treedepth = 12)`; `bayes_options`
@@ -448,6 +462,82 @@
 #' iterations, and divergent transitions for a larger `adapt_delta`, such as
 #' `bayes_options = list(control = list(adapt_delta = 0.999))`.
 #'
+#' @section Multivariate G studies:
+#' With `variables = "v"`, the levels of the facet v are the variables of a
+#' multivariate G study (Brennan, 2001, Ch. 9): fixed conditions, such as
+#' the content categories of a test, each with its own universe score. A
+#' facet crossed with v is linked, with the same conditions for every
+#' variable. A facet nested within v has its own conditions for each
+#' variable, and their number may differ across variables.
+#'
+#' | Brennan's Table 9.2 | `design` |
+#' |---|---|
+#' | p and i linked | `"p x i x v"` |
+#' | p linked, i nested within v | `"p x (i:v)"` |
+#' | p, i, and h linked | `"p x i x h x v"` |
+#' | p and h linked, i nested within h and v | `"p x (i:(h x v))"` |
+#'
+#' The effects are those of the design without v. Each has a variance
+#' component for each variable, and an effect whose facets are all linked
+#' has a covariance component for each pair of variables. Missing scores and
+#' unequal numbers of nested conditions are allowed, and the variables may
+#' have different patterns of missing scores.
+#'
+#' With `method = "reml"`, [glmmTMB::glmmTMB()] fits a mean for each variable
+#' and positive semidefinite component matrices. Standard errors use the
+#' observed information; a zero variance or a singular covariance matrix
+#' has `NA` standard errors. With every facet linked, fitting holds a small
+#' residual variance fixed for each variable, at 0.0001 times its score
+#' variance, and adds it to the reported residual matrix.
+#'
+#' With `method = "anova"`, variance components are the ANOVA estimates from
+#' all scores of each variable. Covariance components use the cells of the
+#' linked facets in which both variables have scores, averaging within each
+#' cell and solving the expected mean product equations (Secs. 9.4.2 and
+#' 11.1.2). With persons as the only linked facet, the estimate is the
+#' covariance of the person means (Eq. 9.7). Variance estimates below zero
+#' are set to zero; covariance estimates are kept.
+#'
+#' The sampling variances and covariances of the ANOVA estimates are
+#' estimated without bias under normality, for balanced and unbalanced data.
+#' For a variance component the standard error is that of the univariate
+#' study of its variable, Brennan's Eq. 6.1 for balanced data; for a
+#' covariance component of balanced data it is larger than Eq. 9.53. An
+#' effect with 1 degree of freedom, as a linked facet with two levels has,
+#' gives its covariance components an `NA` standard error.
+#'
+#' @section Dichotomous scores:
+#' `family = "binomial"` fits a logit model with a grand mean, normal random
+#' effects, and the fixed effects specified above. In `"p x i"` this is the
+#' Rasch model with random persons and items; `fixed = "i"` fixes the items.
+#'
+#' By default, estimation is by REML with `glmmTMB::glmmTMB()` when every
+#' facet is random and there is more than one random effect; otherwise it is
+#' by maximum likelihood with [lme4::glmer()]. `method = "ml"` selects
+#' maximum likelihood in either case. Both use the Laplace approximation,
+#' except with one random effect, which uses adaptive quadrature. Standard
+#' errors use the observed information.
+#'
+#' Components are in squared logits, with a fixed logistic residual of
+#' \eqn{\pi^2 / 3}, whose SE is printed as `NA` and which remains error
+#' with fixed facets. [d_study_general()] gives the D study of the mean latent
+#' response (Choi, 2013). A Gaussian G study of the same scores gives the
+#' D study of the observed mean score.
+#'
+#' `measures` contains estimated facet main effects in logits; higher item
+#' measures indicate easier items. Random effects are conditional modes with
+#' approximate conditional SDs, treating the model parameters as known. Fixed
+#' effects are deviations from the mean over the fixed conditions, with
+#' standard errors.
+#'
+#' @section Ordinal scores:
+#' With `family = "ordinal"`, `glmmTMB::glmmTMB()` fits a cumulative logit
+#' model by maximum likelihood with the Laplace approximation. Categories
+#' follow the factor levels or, for numeric scores, increasing values.
+#' Components, standard errors, latent-response D studies, and `measures`
+#' follow the conventions under Dichotomous scores. Higher measures indicate
+#' higher scores.
+#'
 #' @returns An object of class `g_study_general`, a list with the following
 #'   elements:
 #' \describe{
@@ -460,7 +550,7 @@
 #'     \code{variance_component_vcov}}{The fitted variance components,
 #'     their standard errors, and the covariance matrix used by
 #'     [d_study_general()].}
-#'   \item{\code{method}}{The estimation method.}
+#'   \item{\code{method}, \code{family}}{The estimation method used and the family.}
 #'   \item{\code{anova_table}}{With `method = "anova"`, a data frame of
 #'     degrees of freedom, T terms (Brennan, 2001, Eq. 7.1), sums of squares,
 #'     mean squares, and the random effects estimates before those below zero
@@ -474,9 +564,9 @@
 #'   \item{\code{bayes_settings}}{With `method = "bayes"`, the priors, the
 #'     level of the credible intervals, and the effects with fewer than 5
 #'     levels.}
-#'   \item{\code{fit}}{The fitted `lmer` or `brms` model.}
+#'   \item{\code{fit}}{The fitted `lmer`, `glmer`, `glmmTMB`, or `brms` model.}
 #'   \item{\code{fit_diagnostics}}{Singularity and convergence information,
-#'     with messages and warnings from `lmer`. With `method = "bayes"`, the
+#'     with messages and warnings from the fit. With `method = "bayes"`, the
 #'     number of draws, the largest R-hat and smallest effective sample size
 #'     of the standard deviations, the number of divergent transitions, and
 #'     the warnings of brms.}
@@ -490,15 +580,66 @@
 #'   \item{\code{balanced}}{Whether every cell holds one score and each nested
 #'     facet has the same number of levels in every cell of the facets it is
 #'     nested within.}
+#'   \item{\code{measures}}{With `family = "binomial"` or `"ordinal"`,
+#'     estimated facet measures and their uncertainty, in logits (see
+#'     Dichotomous scores).}
+#'   \item{\code{parameter_vcov}}{With `family = "binomial"` or
+#'     `"ordinal"`, the covariance matrix of the SDs of the random effects,
+#'     fixed effects, and ordinal thresholds, in that order.}
 #' }
 #' Elements for the other methods are `NULL`.
+#'
+#' With `variables`, an object of class `g_study_multivariate`, a list with
+#' the following elements:
+#' \describe{
+#'   \item{\code{variance_components}}{A data frame with a row for each
+#'     variance component (`variable_1` equal to `variable_2`) and each
+#'     covariance component, with standard errors.}
+#'   \item{\code{component_matrices}, \code{standard_error_matrices}}{For
+#'     each effect, the matrix of variance and covariance components over the
+#'     variables and the matrix of their standard errors. An effect with a
+#'     facet nested within the variables has `NA` covariances.}
+#'   \item{\code{mean_square_matrices}}{With `method = "anova"`, for each
+#'     effect, the mean squares of the variables on the diagonal and the mean
+#'     products off it.}
+#'   \item{\code{anova_tables}}{With `method = "anova"`, for each variable, a
+#'     data frame of degrees of freedom, sums of squares, mean squares, and
+#'     the variance estimates before those below zero are set to zero.}
+#'   \item{\code{fit}, \code{fit_diagnostics}, \code{formula}}{With
+#'     `method = "reml"`, the glmmTMB fit, of the scores of each variable
+#'     divided by their SD, its convergence diagnostics, and the model
+#'     formula.}
+#'   \item{\code{estimates}, \code{estimate_vcov}}{The estimates as computed
+#'     and their covariance matrix.}
+#'   \item{Design information}{\code{g_design}, \code{parents},
+#'     \code{facet_columns}, \code{variable_facet}, \code{variable_levels},
+#'     \code{linked_facets}, \code{independent_facets} (those nested within
+#'     the variables), \code{effects}, \code{linked_effects}, and
+#'     \code{sample_sizes}, a matrix with the G-study n of each facet for
+#'     each variable (`NA` if it varies).}
+#'   \item{\code{observed_design}, \code{balanced}}{The facet columns of the
+#'     observed scores, and whether the data are balanced for each variable
+#'     with the same cells of the linked facets.}
+#'   \item{\code{common_cells}}{The number of cells of the linked facets in
+#'     which each pair of variables both have scores.}
+#' }
 #'
 #' @references
 #' Brennan, R. L. (2001). *Generalizability theory*. Springer.
 #'
+#' Brooks, M. E., Kristensen, K., van Benthem, K. J., Magnusson, A., Berg,
+#' C. W., Nielsen, A., Skaug, H. J., Mächler, M., & Bolker, B. M. (2017).
+#' glmmTMB balances speed and flexibility among packages for zero-inflated
+#' generalized linear mixed modeling. *The R Journal*, *9*(2), 378--400.
+#' \doi{10.32614/RJ-2017-066}
+#'
 #' Bürkner, P.-C. (2017). brms: An R package for Bayesian multilevel models
 #' using Stan. *Journal of Statistical Software*, *80*(1), 1--28.
 #' \doi{10.18637/jss.v080.i01}
+#'
+#' Choi, J. (2013). *Advances in combining generalizability theory and item
+#' response theory* (Doctoral dissertation, University of California,
+#' Berkeley). <https://escholarship.org/uc/item/7qv174cb>
 #'
 #' @seealso [d_study_general()]; [g_study()] for the one- and two-facet
 #'   designs named by keyword.
@@ -542,19 +683,81 @@
 #' )
 #' }
 #'
+#' # Two variables with the same persons and items (Table 9.3).
+#' g_study_general(
+#'   brennan_p_x_i_x_v, design = "p x i x v", method = "anova", variables = "v"
+#' )
+#'
+#' # The same study by REML.
+#' if (requireNamespace("glmmTMB", quietly = TRUE)) {
+#'   g_study_general(brennan_p_x_i_x_v, design = "p x i x v", variables = "v")
+#' }
+#'
+#' # The levels of h as three variables, with 2, 4, and 2 items of their own
+#' # (Table 9.1).
+#' g_study_general(
+#'   brennan_p_x_i_in_h_unbalanced, design = "p x (i:h)", method = "anova",
+#'   variables = "h"
+#' )
+#'
+#' # Two variables with different missing scores. The covariance components
+#' # are those of Table 11.7.
+#' g_study_general(
+#'   brennan_p_x_i_x_v_missing, design = "p x i x v", method = "anova",
+#'   variables = "v"
+#' )
+#'
+#' # The 0/1 scores of Table 7.7 with the logit model by maximum likelihood
+#' # (Choi, 2013, Table 4), and the measures of the persons and items.
+#' g_logit <- g_study_general(
+#'   brennan_p_x_i_missing, design = "p x i", family = "binomial", method = "ml"
+#' )
+#' g_logit
+#' g_logit$measures
+#'
+#' # The ratings of Table 3.4, from 1 to 9, with the cumulative logit model.
+#' if (requireNamespace("glmmTMB", quietly = TRUE)) {
+#'   g_study_general(brennan_p_x_r_in_t, design = "p x (r:t)", family = "ordinal")
+#' }
+#'
 #' @export
 g_study_general <- function(data, design, facets = NULL, score_column = "score",
-                            fixed = NULL, method = c("reml", "anova", "bayes"),
-                            bayes_options = NULL) {
+                            fixed = NULL, method = c("reml", "anova", "ml", "bayes"),
+                            bayes_options = NULL, variables = NULL,
+                            family = c("gaussian", "binomial", "ordinal")) {
   method <- match.arg(method)
+  family <- match.arg(family)
+  if (family == "gaussian" && method == "ml") {
+    stop("method = \"ml\" is for family = \"binomial\" or \"ordinal\".", call. = FALSE)
+  }
+  if (method == "bayes" && (family != "gaussian" || !is.null(variables))) {
+    stop(
+      "method = \"bayes\" is for univariate studies of continuous scores: omit ",
+      "family and variables.",
+      call. = FALSE
+    )
+  }
+  if (family != "gaussian" && (!is.null(variables) || method == "anova")) {
+    stop(
+      "With family = \"", family, "\", omit variables and method = \"anova\".",
+      call. = FALSE
+    )
+  }
+  if (!is.null(variables)) {
+    result <- .fit_multivariate_g_study(
+      data, design, facets, score_column, fixed, method, variables
+    )
+    return(result)
+  }
   return(.fit_g_study(
-    data, design, facets, score_column, fixed, method, bayes_options = bayes_options
+    data, design, facets, score_column, fixed, method,
+    family = family, bayes_options = bayes_options
   ))
 }
 
 # The G study of g_study_general(). g_study() also gives `model_names`.
 .fit_g_study <- function(data, design, facets, score_column, fixed, method,
-                         model_names = NULL, bayes_options = NULL) {
+                         model_names = NULL, family = "gaussian", bayes_options = NULL) {
   if (method == "bayes") {
     bayes_options <- .resolve_bayes_options(bayes_options)
   } else if (!is.null(bayes_options)) {
@@ -564,6 +767,17 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
   fixed_facets <- .resolve_fixed_facets(fixed, design)
   dat_for_lmer <- .prepare_g_study_data(data, design)
   observed <- dat_for_lmer[!is.na(dat_for_lmer$score), ]
+  if (family == "binomial" && !all(observed$score %in% c(0, 1))) {
+    stop("With family = \"binomial\", the scores are 0 or 1.", call. = FALSE)
+  }
+  # Character scores have no order of their own.
+  if (family == "ordinal" && is.character(observed$score)) {
+    stop(
+      "With family = \"ordinal\", the scores are numeric or a factor with its ",
+      "levels in increasing order.",
+      call. = FALSE
+    )
+  }
   observed_design <- droplevels(observed[names(design$parents)])
   rownames(observed_design) <- NULL
   sample_sizes <- .g_study_sample_sizes(observed_design, design$parents)
@@ -586,6 +800,13 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
   }
   fitted_effects <- c(design$random_effects, design$residual_effect)
 
+  # Binomial models with fixed facets or one random effect use ML.
+  # Ordinal models always use ML.
+  if (family == "ordinal" ||
+      (family == "binomial" &&
+         (length(fixed_facets) > 0 || length(design$random_effects) == 1))) {
+    method <- "ml"
+  }
   formula <- NULL
   fit <- NULL
   fit_diagnostics <- NULL
@@ -599,10 +820,22 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     )
     model_data <- dat_for_lmer
     names(model_data) <- c("score", unname(design$model_names[names(design$facet_columns)]))
+    # Preserve factor levels; order numeric scores increasingly.
+    if (family == "ordinal") {
+      model_data$score <- factor(model_data$score, ordered = TRUE)
+    }
+    # With one random term, the likelihood of the logit model is computed by
+    # adaptive quadrature, as in the Rasch model with fixed items.
+    n_quadrature <- 1
+    if (family == "binomial" && length(design$random_effects) == 1) {
+      n_quadrature <- 15
+    }
     if (method == "bayes") {
       fit_result <- .fit_brms(formula, model_data, bayes_options)
     } else {
-      fit_result <- .fit_lmer_with_diagnostics(formula, model_data)
+      fit_result <- .fit_lmer_with_diagnostics(
+        formula, model_data, family, method, n_quadrature
+      )
     }
     fit <- fit_result$fit
     fit_diagnostics <- fit_result$diagnostics
@@ -638,10 +871,21 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     )
   }
 
+  measures <- NULL
+  if (family != "gaussian") {
+    measures <- .facet_measures(fit, design, fixed_facets)
+  }
+
   reported <- components
   reported_draws <- draws
   if (length(fixed_facets) > 0) {
-    reported <- .mixed_model_components(components, fixed_facets, sample_sizes)
+    constant_effect <- NULL
+    if (family != "gaussian") {
+      constant_effect <- design$residual_effect
+    }
+    reported <- .mixed_model_components(
+      components, fixed_facets, sample_sizes, constant_effect
+    )
     if (method == "bayes") {
       reported_draws <- draws %*% t(reported$weights)
       reported$vc <- .draw_medians(reported_draws)
@@ -663,6 +907,10 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     standard_error = unname(reported$se[effect_names]),
     row.names = NULL
   )
+  # The residual of the logit models is the constant pi^2 / 3.
+  if (family != "gaussian") {
+    vc_table$standard_error[vc_table$effect == design$residual_effect] <- NA_real_
+  }
   if (method == "bayes") {
     vc_table <- .add_intervals(vc_table, reported_draws, bayes_options$level)
   }
@@ -676,6 +924,7 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     variance_component_se = components$se,
     variance_component_vcov = components$vcov,
     method = method,
+    family = family,
     anova_table = anova_table,
     ems_coefficients = ems_coefficients,
     formula = formula,
@@ -687,6 +936,8 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     observed_design = observed_design,
     balanced = balanced,
     variance_components = vc_table,
+    measures = measures,
+    parameter_vcov = components$parameter_vcov,
     variance_component_draws = draws,
     bayes_settings = bayes_settings
   )
@@ -709,21 +960,30 @@ print.g_study_general <- function(x, ..., digits = 7) {
   cat("\n")
   .print_estimation(x, digits)
   cat("\n")
-  if (length(x$fixed_facets) == 0) {
-    cat("G-study variance components:\n")
-  } else {
+  table_title <- "G-study variance components"
+  if (.latent_response(x$family)) {
+    table_title <- paste(table_title, "(squared logits)")
+  }
+  if (length(x$fixed_facets) > 0) {
     fixed_labels <- paste0(x$fixed_facets, " (N = n = ", x$sample_sizes[x$fixed_facets], ")")
-    cat(
-      "G-study variance components with ", paste(fixed_labels, collapse = " and "),
-      " fixed:\n",
-      sep = ""
+    table_title <- paste0(
+      table_title, " with ", paste(fixed_labels, collapse = " and "), " fixed"
     )
   }
+  cat(table_title, ":\n", sep = "")
   print(x$variance_components, digits = digits, row.names = FALSE)
   fixed_effects <- .effects_within(x$variance_components$effect, x$fixed_facets)
   if (length(fixed_effects) > 0) {
     cat("Fixed effects, whose rows are NA: ", paste(fixed_effects, collapse = ", "), "\n",
         sep = "")
+  }
+  if (.latent_response(x$family)) {
+    residual_effect <- x$variance_components$effect[nrow(x$variance_components)]
+    cat(
+      "The component of ", residual_effect,
+      " is the fixed logistic residual pi^2 / 3; its SE is not estimated.\n",
+      sep = ""
+    )
   }
   .print_estimation_notes(x, fixed_effects)
   return(invisible(x))
@@ -735,6 +995,10 @@ print.g_study_general <- function(x, ..., digits = 7) {
   if (x$method != "anova") {
     cat("Model formula:\n")
     cat(paste(deparse(x$formula, width.cutoff = 500), collapse = "\n"), "\n", sep = "")
+    if (.latent_response(x$family)) {
+      estimation <- c(reml = "REML", ml = "maximum likelihood")
+      cat("Estimation: ", estimation[[x$method]], "\n", sep = "")
+    }
     if (x$method == "bayes") {
       cat("\nPriors, truncated at zero for sd and sigma:\n")
       print(x$bayes_settings$prior, row.names = FALSE)
@@ -763,7 +1027,7 @@ print.g_study_general <- function(x, ..., digits = 7) {
     .print_brms_fit_diagnostics(x$fit_diagnostics)
     return(invisible(NULL))
   }
-  if (x$method == "reml") {
+  if (x$method != "anova") {
     .print_lmer_fit_diagnostics(x$fit_diagnostics)
     return(invisible(NULL))
   }

@@ -1,0 +1,323 @@
+---
+title: "Multivariate G and D studies"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Multivariate G and D studies}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup}
+library(gtheorytools)
+options(digits = 4)
+```
+
+A test may yield several subtest scores and a weighted composite.
+How reliable is each subtest score? How does reliability change when
+we average the scores or take their difference?
+
+A multivariate G study estimates variance and covariance components.
+The D study gives coefficients for each variable and for the composite
+(Brennan, 2001, Chs. 9–11).
+
+In `g_study_general()`, `variables = "v"` treats each level of $v$ as
+a separate variable. The design string shows which facets are shared.
+
+| Facet | Example | Brennan's notation | `design` |
+|:--|:--|:--|:--|
+| Crossed with the variables (**linked**) | Both variables use the same items | $p^\bullet \times i^\bullet$ | `"p x i x v"` |
+| Nested within the variables | Each variable has its own items | $p^\bullet \times i^\circ$ | `"p x (i:v)"` |
+
+## Two variables scored on the same items
+
+### A matrix for each effect
+
+In `brennan_p_x_i_x_v`, 10 persons answer six items. Each response
+receives two scores (Brennan, Table 9.3). Both persons and items are
+linked across variables.
+
+```{r inspect-v}
+head(brennan_p_x_i_x_v)
+```
+
+Each effect has a variance–covariance matrix. For persons, this matrix is
+
+$$
+\Sigma_p =
+\begin{bmatrix}
+\sigma_1^2(p) & \sigma_{12}(p) \\
+\sigma_{12}(p) & \sigma_2^2(p)
+\end{bmatrix},
+$$
+
+with one variance per variable and a covariance between them. The item
+and person-by-item matrices, $\Sigma_i$ and $\Sigma_{pi}$, have the same
+form. With `method = "anova"`, the covariance estimates come from mean
+products, as in mGENOVA.
+
+```{r g-v}
+g_v <- g_study_general(
+  brennan_p_x_i_x_v,
+  design = "p x i x v",
+  method = "anova",
+  variables = "v"
+)
+g_v
+```
+
+The printed output shows variances on the diagonal, covariances below
+it, and correlations above it. The estimated correlation between the
+two universe scores is .87. For the person-by-item effects, it is .51.
+Use `variance_components` to see all estimates in one table.
+
+```{r components-v}
+g_v$variance_components
+```
+
+The default method, REML, uses `glmmTMB` and allows missing scores.
+For these balanced data, REML and ANOVA give the same estimates.
+
+```{r g-v-reml, eval = requireNamespace("glmmTMB", quietly = TRUE)}
+g_v_reml <- g_study_general(
+  brennan_p_x_i_x_v,
+  design = "p x i x v",
+  variables = "v"
+)
+g_v_reml$variance_components$estimate
+```
+
+### A weighted composite
+
+Suppose each variable is the mean of $n'_i$ item scores. The D study
+gives the following matrices for universe scores and errors.
+
+$$
+\Sigma_\tau = \Sigma_p, \qquad
+\Sigma_\delta = \frac{\Sigma_{pi}}{n'_i}, \qquad
+\Sigma_\Delta = \frac{\Sigma_i + \Sigma_{pi}}{n'_i}.
+$$
+
+For weights $w$, the composite universe-score variance is
+
+$$
+\sigma_C^2(\tau) = w' \Sigma_\tau w
+  = \sum_v w_v^2 \sigma_v^2(\tau)
+  + \sum_{v \neq v'} w_v w_{v'} \sigma_{vv'}(\tau).
+$$
+
+The same calculation with $\Sigma_\delta$ and $\Sigma_\Delta$ gives
+the relative and absolute error variances. The coefficients are
+
+$$
+G_C = \frac{\sigma_C^2(\tau)}{\sigma_C^2(\tau) + \sigma_C^2(\delta)}, \qquad
+\Phi_C = \frac{\sigma_C^2(\tau)}{\sigma_C^2(\tau) + \sigma_C^2(\Delta)}.
+$$
+
+For example, Brennan (Sec. 10.1.6) uses eight items and gives the first
+variable three times the weight of the second.
+
+```{r d-v}
+d_v <- d_study_general(
+  g_v,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf),
+  d_sizes = c(i = 8),
+  weights = c(.75, .25)
+)
+d_v
+```
+
+The composite has $G = .72$ and $\Phi = .68$. See `variable_results`
+for each variable's coefficients. **Effective weights** give each variable's
+share of a composite variance. For example, the first variable has a
+nominal weight of .75 and accounts for 80% of the absolute error variance.
+
+### A difference score
+
+To subtract the second score from the first, use `weights = c(1, -1)`.
+
+```{r d-difference}
+d_difference <- d_study_general(
+  g_v,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf),
+  d_sizes = c(i = 8),
+  weights = c(1, -1)
+)
+d_difference$composite_results
+```
+
+Because the universe scores are highly correlated, their difference
+varies little across persons. The difference score has $G = .36$,
+compared with .72 for the weighted average.
+
+### Plan the number of items for the composite
+
+How many items do we need for a composite with $G \geq .70$?
+`compare_d_studies_general()` reports the composite coefficients in
+`scenarios` and the individual coefficients in `variable_scenarios`.
+
+```{r compare-v}
+comparison_v <- compare_d_studies_general(
+  g_v,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf),
+  d_sizes = list(i = c(4, 6, 8, 10, 12)),
+  weights = c(.75, .25)
+)
+comparison_v
+find_d_designs(comparison_v, coefficient = "G", target = 0.7)
+```
+
+The shortest test that meets the target has eight items.
+
+```{r plot-v}
+#| fig.width: 6
+#| fig.height: 4
+#| fig.alt: "A line shows estimated G of the composite at 4 to 12 items."
+plot(comparison_v)
+```
+
+## Different items for each variable
+
+### A G study with nested items
+
+In `brennan_p_x_i_in_h_unbalanced`, eight persons answer items in three
+content categories with two, four, and two items, respectively
+(Brennan, Table 9.1). Set `variables = "h"` to treat each category as a
+variable in the $p^\bullet \times i^\circ$ design.
+
+```{r g-h}
+g_h <- g_study_general(
+  brennan_p_x_i_in_h_unbalanced,
+  design = "p x (i:h)",
+  method = "anova",
+  variables = "h"
+)
+g_h
+```
+
+The categories share persons but have different items. Only the person
+matrix includes covariances.
+
+### Sizes for each variable
+
+To plan a test with three, four, and three items in the respective
+categories, name each item count by its category.
+
+```{r d-h}
+d_h <- d_study_general(
+  g_h,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf),
+  d_sizes = list(i = c("1" = 3, "2" = 4, "3" = 3))
+)
+d_h$composite_results
+d_h$effective_weights
+```
+
+The default weights (.3, .4, .3) are proportional to the item counts,
+so the composite is the mean of all 10 items.
+
+### Allocating 12 items across two variables
+
+Return to `g_v`, where each response received two scores. Suppose we
+now want separate items for each variable. With `d_design = "p x (i:v)"`,
+the D study drops the covariances for effects involving items. A list of
+named vectors lets us compare three ways to divide 12 items.
+
+```{r compare-nested-v}
+comparison_nested <- compare_d_studies_general(
+  g_v,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf),
+  d_sizes = list(i = list(
+    c("1" = 4, "2" = 8), c("1" = 6, "2" = 6), c("1" = 8, "2" = 4)
+  )),
+  d_design = "p x (i:v)"
+)
+comparison_nested
+comparison_nested$variable_scenarios[, c("scenario", "variable", "G", "Phi")]
+```
+
+Shifting four items from the second variable to the first raises $G$
+for the first from .54 to .70 and lowers it for the second from .66
+to .49. Across all three allocations, the composite $G$ ranges from
+.74 to .76.
+
+## Missing scores and unequal numbers of items
+
+### Different missing scores in each variable
+
+The original design has 60 person–item pairs. In
+`brennan_p_x_i_x_v_missing`, two scores are missing for the first variable
+and one for the second (Brennan, Table 11.7).
+
+```{r g-missing}
+g_missing <- g_study_general(
+  brennan_p_x_i_x_v_missing,
+  design = "p x i x v",
+  method = "anova",
+  variables = "v"
+)
+g_missing$common_cells
+g_missing$variance_components
+```
+
+ANOVA estimates the variance components from 58 scores for the first
+variable and 59 for the second. Only 57 pairs have both scores. These
+pairs determine the covariance estimates, as shown in `common_cells`.
+
+Omit `d_sizes` to retain each variable's observed pattern of scores
+in the D study.
+
+```{r d-missing}
+d_missing <- d_study_general(
+  g_missing,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf)
+)
+d_missing$variable_results
+d_missing$composite_results
+```
+
+### Unequal numbers of items within passages
+
+In `brennan_p_x_i_in_h_x_v_unbalanced`, 10 persons read the same three
+passages ($h$) and answer two types of questions ($v$) about each passage
+(Brennan, Table 11.4). The first variable has three, four, and five items
+across the passages. The second has four items per passage.
+
+```{r inspect-hv}
+with(
+  brennan_p_x_i_in_h_x_v_unbalanced[brennan_p_x_i_in_h_x_v_unbalanced$p == 1, ],
+  table(h, v)
+)
+```
+
+Persons and passages are linked across variables. Items are nested
+within both passages and variables.
+
+```{r g-hv}
+g_hv <- g_study_general(
+  brennan_p_x_i_in_h_x_v_unbalanced,
+  design = "p x (i:(h x v))",
+  method = "anova",
+  variables = "v"
+)
+d_hv <- d_study_general(
+  g_hv,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf, h = Inf)
+)
+d_hv$divisors
+d_hv$composite_results
+```
+
+Both variables have 12 items. Unequal passage weights reduce the divisor
+for the first variable's passage variance to 2.88. For the second variable,
+equal weights give a divisor of 3.
+
+## Reference
+
+Brennan, R. L. (2001). *Generalizability theory*. Springer.

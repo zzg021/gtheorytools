@@ -35,6 +35,131 @@
   return(candidates)
 }
 
+# The D studies of a comparison with variables. Each facet has options: one
+# number for every variable or, for a facet nested within v in the D study, a
+# number for each variable, named by the levels of v. A named list gives
+# every combination of the options, the first of `facets` varying fastest; a
+# data frame gives one D study per row. `sizes` holds the d_sizes of each
+# D study and `size_table` their sizes, with a column for each linked facet
+# and for each variable of a facet nested within v. The values are checked
+# in each D study, so an invalid size is reported in its own row.
+.variable_d_study_candidates <- function(d_sizes, facets, independent_facets,
+                                         variable_levels) {
+  if (is.numeric(d_sizes) && is.null(dim(d_sizes))) {
+    d_sizes <- as.list(d_sizes)
+  }
+  if (!is.list(d_sizes) || is.null(names(d_sizes)) ||
+      anyDuplicated(names(d_sizes)) || !setequal(names(d_sizes), facets)) {
+    stop("d_sizes must name each facet (", paste(facets, collapse = ", "),
+         ") exactly once.",
+         .case_note(names(d_sizes), facets),
+         call. = FALSE)
+  }
+
+  options <- list()
+  for (facet in facets) {
+    values <- d_sizes[[facet]]
+    if (length(values) == 0L || !(is.numeric(values) || is.list(values))) {
+      stop(
+        "Each element of d_sizes must be a nonempty numeric vector or, for a ",
+        "facet nested within the variables, a list of vectors named by variable.",
+        call. = FALSE
+      )
+    }
+    by_variable <- is.numeric(values) && !is.null(names(values)) &&
+      setequal(names(values), variable_levels)
+    if (by_variable) {
+      options[[facet]] <- list(values)
+    } else {
+      options[[facet]] <- unname(as.list(values))
+    }
+  }
+
+  if (is.data.frame(d_sizes)) {
+    n_candidates <- nrow(d_sizes)
+    choices <- matrix(
+      seq_len(n_candidates), n_candidates, length(facets), dimnames = list(NULL, facets)
+    )
+  } else {
+    choices <- as.matrix(
+      expand.grid(lapply(options[facets], seq_along), KEEP.OUT.ATTRS = FALSE)
+    )
+    n_candidates <- nrow(choices)
+  }
+
+  sizes <- vector("list", n_candidates)
+  for (row in seq_len(n_candidates)) {
+    sizes_row <- list()
+    for (facet in facets) {
+      sizes_row[[facet]] <- options[[facet]][[choices[row, facet]]]
+    }
+    sizes[[row]] <- sizes_row
+  }
+
+  size_table <- list()
+  for (facet in facets) {
+    if (!(facet %in% independent_facets)) {
+      size_table[[facet]] <- vapply(
+        sizes,
+        function(sizes_row) .option_size(sizes_row[[facet]], character(0)),
+        numeric(1)
+      )
+      next
+    }
+    for (level in variable_levels) {
+      size_table[[paste(facet, level, sep = "_")]] <- vapply(
+        sizes,
+        function(sizes_row) .option_size(sizes_row[[facet]], level),
+        numeric(1)
+      )
+    }
+  }
+  size_table <- as.data.frame(size_table, optional = TRUE)
+  return(list(sizes = sizes, size_table = size_table))
+}
+
+# The size that an option gives a variable: its one number, or the number
+# named by the variable. An option that gives neither is NA.
+.option_size <- function(option, level) {
+  if (is.numeric(option) && length(option) == 1L) {
+    return(option[[1]])
+  }
+  if (is.numeric(option) && any(names(option) %in% level)) {
+    return(option[[level]])
+  }
+  return(NA_real_)
+}
+
+# The estimates and standard errors of each variable in each D study of a
+# comparison, one row for each scenario and variable. `variable_results`
+# holds the table of each D study, NULL for one that failed.
+.variable_scenarios <- function(variable_results, variable_levels, quantities) {
+  n_candidates <- length(variable_results)
+  n_variables <- length(variable_levels)
+  result <- data.frame(
+    scenario = rep(seq_len(n_candidates), each = n_variables),
+    variable = rep(variable_levels, n_candidates)
+  )
+  for (quantity in c(quantities, paste0("se_", quantities))) {
+    result[[quantity]] <- rep(NA_real_, nrow(result))
+  }
+  for (i in seq_len(n_candidates)) {
+    estimates <- variable_results[[i]]
+    if (is.null(estimates)) {
+      next
+    }
+    rows <- which(result$scenario == i)
+    for (quantity in quantities) {
+      k <- match(
+        paste(variable_levels, quantity), paste(estimates$variable, estimates$quantity)
+      )
+      result[[quantity]][rows] <- estimates$estimate[k]
+      result[[paste0("se_", quantity)]][rows] <- estimates$standard_error[k]
+    }
+  }
+  return(result)
+}
+
 #' Compare D Studies from `g_study_general()` at Different Sample Sizes
 #'
 #' Evaluates combinations of facet sample sizes from one G study, with one
@@ -44,27 +169,51 @@
 #' @param d_sizes D-study sample sizes, named by facet symbol: a named list
 #'   of numeric vectors for all combinations (the first facet of the design
 #'   varies fastest), a data frame with one combination per row, or a named
-#'   numeric vector for one D study.
+#'   numeric vector for one D study. With variables, see the section below.
+#' @param weights For a G study with variables, the weights of the variables
+#'   in the composite, in the order of the variables or named by them, used
+#'   in every row.
+#'
+#' @section Multivariate G studies:
+#' For a G study with `variables`, each row is the D study of the composite
+#' with `weights`; by default the weights of each row are proportional to its
+#' number of conditions of each variable. A facet nested within the variables
+#' in the D study may have a size for each variable: a vector named by the
+#' levels of the variables is one set of sizes, and a list of such vectors
+#' gives several, as in
+#' `d_sizes = list(i = list(c(a = 6, b = 4), c(a = 8, b = 2)))`. In a data
+#' frame, such a facet is a list column. A vector without those names gives
+#' each of its numbers to every variable.
 #'
 #' @returns An object of class `d_study_comparison_general`, a list with the
 #'   following elements:
 #' \describe{
 #'   \item{\code{scenarios}}{A data frame with one row per D study. Columns
 #'     contain the row number (`scenario`), facet sample sizes, estimates of
-#'     `tau`, `delta`, `Delta`, `G`, and `Phi`, their `se_` columns,
+#'     `tau`, `delta`, `Delta`, `G`, and `Phi`, and of `EAP` where it is
+#'     defined, their `se_` columns,
 #'     `se_available`, and `status` (`"ok"`, `"warning"`, or `"error"`) with
 #'     the `warning` and `error` messages. See [d_study_general()] for the
-#'     definitions of the variances and coefficients. From a G study with
-#'     `method = "bayes"`, the estimates are posterior medians, the `se_`
-#'     columns posterior standard deviations, and `lower_G`, `upper_G`,
-#'     `lower_Phi`, and `upper_Phi` the bounds of the credible intervals.}
+#'     definitions of the variances and coefficients. With variables, the
+#'     estimates are those of the composite, and a facet nested within the
+#'     variables has a size column for each variable, such as `i_a` and
+#'     `i_b`. From a G study with `method = "bayes"`, the estimates are
+#'     posterior medians, the `se_` columns posterior standard deviations, and
+#'     `lower_G`, `upper_G`, `lower_Phi`, and `upper_Phi` the bounds of the
+#'     credible intervals.}
+#'   \item{\code{variable_scenarios}}{With variables, a data frame with one
+#'     row for each D study and variable: `scenario`, `variable`, and the
+#'     estimates and `se_` columns of that variable.}
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
 #'     `method = "bayes"`, a list with the matrix of posterior draws of `tau`,
 #'     `delta`, `Delta`, `G`, and `Phi` of each D study, and the level of the
 #'     credible intervals.}
 #'   \item{Design information}{\code{g_design}, \code{d_design},
 #'     \code{object_of_measurement}, \code{universe_sizes},
-#'     \code{facet_columns}, and \code{fixed_facets}, which apply to all rows.}
+#'     \code{size_columns} (the names of the size columns of `scenarios`),
+#'     \code{facet_columns}, \code{fixed_facets}, and \code{family}, which
+#'     apply to all rows; with variables, also \code{variable_facet},
+#'     \code{variable_levels}, and \code{weights}.}
 #' }
 #' @seealso [find_d_designs()] to select D studies that meet a target.
 #'
@@ -96,19 +245,92 @@
 #'   universe_sizes = c(r = Inf), d_sizes = list(r = 1:4)
 #' )
 #'
+#' # Two variables (Table 9.3): 6, 8, or 10 items, the same for both
+#' # variables, with the first variable weighted three times the second.
+#' g_v <- g_study_general(
+#'   brennan_p_x_i_x_v, design = "p x i x v", method = "anova", variables = "v"
+#' )
+#' compare_d_studies_general(
+#'   g_v, object_of_measurement = "p",
+#'   universe_sizes = c(i = Inf), d_sizes = list(i = c(6, 8, 10)),
+#'   weights = c(.75, .25)
+#' )
+#'
+#' # Different items for each variable: three ways to divide 12 items.
+#' comparison_v <- compare_d_studies_general(
+#'   g_v, object_of_measurement = "p",
+#'   universe_sizes = c(i = Inf),
+#'   d_sizes = list(i = list(
+#'     c("1" = 4, "2" = 8), c("1" = 6, "2" = 6), c("1" = 8, "2" = 4)
+#'   )),
+#'   d_design = "p x (i:v)"
+#' )
+#' comparison_v
+#' comparison_v$variable_scenarios
+#'
 #' @export
 compare_d_studies_general <- function(g_study_result, object_of_measurement,
-                                      universe_sizes, d_sizes, d_design = NULL) {
-  prepared <- .prepare_d_study(g_study_result, object_of_measurement, universe_sizes, d_design)
-  design <- prepared$design
-  fixed_facets <- g_study_result$fixed_facets
-  candidates <- .d_study_candidates(
-    d_sizes, prepared$facet_names, g_study_result$sample_sizes[fixed_facets]
-  )
+                                      universe_sizes, d_sizes, d_design = NULL,
+                                      weights = NULL) {
+  multivariate <- inherits(g_study_result, "g_study_multivariate")
+  if (multivariate) {
+    variable <- g_study_result$variable_facet
+    variable_levels <- g_study_result$variable_levels
+    roles <- .multivariate_d_design(g_study_result, object_of_measurement, d_design)
+    design <- roles$design
+    universe_values <- .variable_sizes(
+      universe_sizes, "universe_sizes", roles$facet_names, roles$independent_facets,
+      variable_levels, variable
+    )
+    if (!is.null(weights)) {
+      weights <- .composite_weights(weights, NULL, variable_levels)
+    }
+    variable_candidates <- .variable_d_study_candidates(
+      d_sizes, roles$facet_names, roles$independent_facets, variable_levels
+    )
+    candidates <- variable_candidates$size_table
+    has_eap <- FALSE
+    evaluate <- function(i) {
+      return(.multivariate_d_study(
+        g_study_result, object_of_measurement, universe_sizes,
+        variable_candidates$sizes[[i]], d_design, weights
+      ))
+    }
+    results_table <- "composite_results"
+  } else {
+    if (!is.null(weights)) {
+      stop(
+        "weights are those of the variables of a composite. Name the facet whose ",
+        "levels are the variables in g_study_general(variables = ).",
+        call. = FALSE
+      )
+    }
+    prepared <- .prepare_d_study(
+      g_study_result, object_of_measurement, universe_sizes, d_design
+    )
+    design <- prepared$design
+    universe_values <- prepared$universe_sizes
+    candidates <- .d_study_candidates(
+      d_sizes, prepared$facet_names,
+      g_study_result$sample_sizes[g_study_result$fixed_facets]
+    )
+    has_eap <- .has_eap_reliability(g_study_result)
+    evaluate <- function(i) {
+      return(.evaluate_d_study(prepared, unlist(candidates[i, , drop = FALSE])))
+    }
+    results_table <- "coefficient_results"
+  }
 
   n_candidates <- nrow(candidates)
   quantities <- c("tau", "delta", "Delta", "G", "Phi")
-  scenarios <- data.frame(scenario = seq_len(n_candidates), candidates)
+  eap_note <- NULL
+  if (has_eap) {
+    quantities <- c(quantities, "EAP")
+    eap_note <- .eap_note(g_study_result, design$object_of_measurement)
+  }
+  scenarios <- data.frame(
+    scenario = seq_len(n_candidates), candidates, check.names = FALSE
+  )
   for (quantity in c(quantities, paste0("se_", quantities))) {
     scenarios[[quantity]] <- rep(NA_real_, n_candidates)
   }
@@ -125,19 +347,16 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
   scenarios$warning <- rep("", n_candidates)
   scenarios$error <- rep("", n_candidates)
 
+  variable_results <- vector("list", n_candidates)
   warning_messages <- character(0)
   record_warning <- function(w) {
     warning_messages <<- c(warning_messages, conditionMessage(w))
     invokeRestart("muffleWarning")
   }
   for (i in seq_len(n_candidates)) {
-    candidate_sizes <- unlist(candidates[i, , drop = FALSE])
     warning_messages <- character(0)
     result <- tryCatch(
-      withCallingHandlers(
-        .evaluate_d_study(prepared, candidate_sizes),
-        warning = record_warning
-      ),
+      withCallingHandlers(evaluate(i), warning = record_warning),
       error = function(e) e
     )
     scenarios$warning[i] <- paste(unique(warning_messages), collapse = "\n")
@@ -149,7 +368,8 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
     if (length(warning_messages) > 0L) {
       scenarios$status[i] <- "warning"
     }
-    estimates <- result$coefficient_results
+    estimates <- result[[results_table]]
+    variable_results[i] <- list(result$variable_results)
     for (quantity in quantities) {
       k <- match(quantity, estimates$quantity)
       scenarios[[quantity]][i] <- estimates$estimate[k]
@@ -173,20 +393,30 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
             n_warnings, " produced warnings. See $scenarios$error and $scenarios$warning.",
             call. = FALSE)
   }
-  return(structure(
-    list(
-      scenarios = scenarios,
-      g_design = design$g_design,
-      d_design = design$d_design,
-      object_of_measurement = design$object_of_measurement,
-      universe_sizes = prepared$universe_sizes,
-      facet_columns = g_study_result$facet_columns,
-      fixed_facets = g_study_result$fixed_facets,
-      coefficient_draws = coefficient_draws,
-      level = prepared$level
-    ),
-    class = "d_study_comparison_general"
-  ))
+  result <- list(
+    scenarios = scenarios,
+    g_design = design$g_design,
+    d_design = design$d_design,
+    object_of_measurement = design$object_of_measurement,
+    universe_sizes = universe_values,
+    size_columns = names(candidates),
+    facet_columns = g_study_result$facet_columns,
+    fixed_facets = g_study_result$fixed_facets,
+    family = g_study_result$family,
+    eap_note = eap_note,
+    coefficient_draws = coefficient_draws,
+    level = g_study_result$bayes_settings$level
+  )
+  if (multivariate) {
+    result$variable_scenarios <- .variable_scenarios(
+      variable_results, variable_levels, quantities
+    )
+    result$variable_facet <- variable
+    result$variable_levels <- variable_levels
+    result$weights <- weights
+  }
+  class(result) <- "d_study_comparison_general"
+  return(result)
 }
 
 #' @export
@@ -197,22 +427,57 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
   }
   cat("D-study comparison: ", design_line, "\n", sep = "")
   cat("Object of measurement: ", x$object_of_measurement, "\n", sep = "")
+  if (.latent_response(x$family)) {
+    cat("Scale: logistic latent response\n")
+  }
   if (grepl(":", x$d_design, fixed = TRUE)) {
     cat("Sizes of nested facets are per level of the facets they are nested within.\n")
   }
-  facets <- names(x$universe_sizes)
-  for (facet in facets) {
-    cat(.facet_display(facet, x$facet_columns), ": N' = ",
-        x$universe_sizes[[facet]], "\n", sep = "")
+  if (is.null(x$variable_facet)) {
+    for (facet in names(x$universe_sizes)) {
+      cat(.facet_display(facet, x$facet_columns), ": N' = ",
+          x$universe_sizes[[facet]], "\n", sep = "")
+    }
+    .print_scenarios(x, x$size_columns, digits, row.names, ...)
+    return(invisible(x))
   }
-  .print_scenarios(x, facets, digits, row.names, ...)
+
+  # With variables: the universe size of a facet for each variable when they
+  # differ, and the weights of the composite.
+  for (facet in colnames(x$universe_sizes)) {
+    sizes <- x$universe_sizes[, facet]
+    shown <- sizes[[1]]
+    if (length(unique(sizes)) > 1) {
+      shown <- paste0(
+        paste(sizes, collapse = ", "), " for ", paste(x$variable_levels, collapse = ", ")
+      )
+    }
+    cat(.facet_display(facet, x$facet_columns), ": N' = ", shown, "\n", sep = "")
+  }
+  cat(
+    "Variables: the levels of ", .facet_display(x$variable_facet, x$facet_columns),
+    " (", paste(x$variable_levels, collapse = ", "), ")\n",
+    sep = ""
+  )
+  if (is.null(x$weights)) {
+    cat("Composite weights: proportional to the number of conditions of each variable\n")
+  } else {
+    cat(
+      "Composite weights: ",
+      paste0(x$variable_levels, " = ", format(x$weights, digits = digits), collapse = ", "),
+      "\n",
+      sep = ""
+    )
+  }
+  cat("G and Phi are those of the composite; variable_scenarios has each variable.\n")
+  .print_scenarios(x, x$size_columns, digits, row.names, ...)
   return(invisible(x))
 }
 
-# The printed scenarios of a comparison: sizes, G, Phi, and status when a
-# scenario has a warning or error.
+# The printed scenarios of a comparison: sizes, G, Phi, EAP where it is
+# reported, and status when a scenario has a warning or error.
 .print_scenarios <- function(x, facets, digits, row.names, ...) {
-  columns <- c("scenario", facets, "G", "Phi")
+  columns <- c("scenario", facets, "G", "Phi", intersect("EAP", names(x$scenarios)))
   if (!is.null(x$coefficient_draws)) {
     columns <- c("scenario", facets, "G", "lower_G", "upper_G", "Phi", "lower_Phi", "upper_Phi")
   }
@@ -224,6 +489,9 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
     cat("G and Phi are posterior medians, with ", 100 * x$level,
         "% equal-tailed credible intervals.\n", sep = "")
   }
+  if (!is.null(x$eap_note)) {
+    cat(x$eap_note, "\n", sep = "")
+  }
   n_missing_se <- sum(x$scenarios$status != "error" & !x$scenarios$se_available)
   if (n_missing_se > 0L) {
     cat("SEs are unavailable for some or all quantities in ", n_missing_se,
@@ -234,13 +502,14 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
 
 #' Select D Studies That Meet a Coefficient Target
 #'
-#' Returns the D studies in `comparison` whose estimated G or Phi is at
-#' least `target`, or, with `probability`, whose posterior probability of
-#' meeting the target is at least `probability`.
+#' Returns the D studies in `comparison` whose estimated G, Phi, or EAP
+#' reliability is at least `target`, or, with `probability`, whose posterior
+#' probability of meeting the target is at least `probability`.
 #'
 #' @param comparison The object returned by [compare_d_studies()] or
 #'   [compare_d_studies_general()].
-#' @param coefficient `"G"` or `"Phi"` (see [d_study()]).
+#' @param coefficient `"G"` or `"Phi"` (see [d_study()]), or `"EAP"` for a
+#'   comparison that reports it (see [d_study_general()]).
 #' @param target A number between 0 and 1. An estimate equal to the target up
 #'   to rounding error, `sqrt(.Machine$double.eps)`, qualifies.
 #' @param probability Optional number between 0 and 1: the minimum posterior
@@ -254,7 +523,7 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
 #'   \item{\code{designs}}{The rows of `comparison$scenarios` that meet the
 #'     target, in their original order. With `probability`, the column
 #'     `posterior_probability` gives the probability of meeting the target.}
-#'   \item{\code{coefficient}}{The selected coefficient, `"G"` or `"Phi"`.}
+#'   \item{\code{coefficient}}{The selected coefficient.}
 #'   \item{\code{target}, \code{probability}}{The minimum coefficient value
 #'     and posterior probability.}
 #'   \item{\code{meets_target}}{Whether each D study meets the target; `NA`
@@ -299,7 +568,11 @@ find_d_designs <- function(comparison, coefficient, target, probability = NULL) 
       call. = FALSE
     )
   }
-  if (length(coefficient) != 1L || !(coefficient %in% c("G", "Phi"))) {
+  has_eap <- "EAP" %in% names(comparison$scenarios)
+  if (length(coefficient) != 1L || !(coefficient %in% c("G", "Phi", "EAP"[has_eap]))) {
+    if (has_eap) {
+      stop("coefficient must be \"G\", \"Phi\", or \"EAP\".", call. = FALSE)
+    }
     stop("coefficient must be \"G\" or \"Phi\".", call. = FALSE)
   }
   if (!is.numeric(target) || length(target) != 1L ||
@@ -355,13 +628,16 @@ print.d_study_selection <- function(x, ..., digits = 7, row.names = FALSE) {
     cat("Target: ", x$coefficient, " >= ", x$target, " with posterior probability >= ",
         x$probability, "\n", sep = "")
   }
+  if (.latent_response(x$comparison$family)) {
+    cat("Scale: logistic latent response\n")
+  }
   if (nrow(x$designs) == 0L) {
     cat("No D study meets the target.\n")
   } else {
     cat(nrow(x$designs), " of ", nrow(x$comparison$scenarios),
         " designs meet the target.\n", sep = "")
-    columns <- c("scenario", names(x$comparison$universe_sizes), "G", "Phi",
-                 intersect("posterior_probability", names(x$designs)))
+    columns <- c("scenario", x$comparison$size_columns, "G", "Phi",
+                 intersect(c("EAP", "posterior_probability"), names(x$designs)))
     if (any(x$designs$status != "ok")) {
       columns <- c(columns, "status")
     }

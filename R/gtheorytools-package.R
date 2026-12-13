@@ -9,8 +9,14 @@
 #' - [g_study_general()], [d_study_general()], and
 #'   [compare_d_studies_general()] do the same for any design, written as a
 #'   design string such as `"p x (r:t) x o"`, and any nonnested random facet
-#'   as the object of measurement.
-#' - [find_d_designs()] selects D studies that meet a G or Phi target.
+#'   as the object of measurement. With `variables`, [g_study_general()]
+#'   and [d_study_general()] give the variance and covariance components of
+#'   a multivariate design and the coefficients of each variable and of a
+#'   composite. The families `"binomial"` and `"ordinal"` support dichotomous
+#'   and ordinal scores on a logistic latent scale.
+#' - [find_d_designs()] selects D studies that meet a coefficient target.
+#' - `plot()` draws the variance components of a G study and the
+#'   coefficients of compared or selected D studies.
 #'
 #' @references
 #' Brennan, R. L. (2001). *Generalizability theory*. Springer.
@@ -25,9 +31,11 @@
 #'
 #' @seealso <https://zzg021.github.io/gtheorytools/>
 #'
-#' @importFrom methods new
-#' @importFrom stats as.formula cov formula gaussian median model.frame optimHess
-#'   quantile sd sigma
+#' @importFrom ggplot2 .data
+#' @importFrom grDevices colorRampPalette
+#' @importFrom methods is new
+#' @importFrom stats as.formula binomial cov dnorm formula gaussian median
+#'   model.frame optimHess plogis qnorm quantile sd sigma vcov
 #' @importFrom utils combn modifyList
 #' @keywords internal
 "_PACKAGE"

@@ -180,11 +180,16 @@
 # derivatives, for the delta method. delta_weight gives the share of each
 # component in relative error; by default it is 1 for the components with the
 # object of measurement, other than its own, and 0 for the others.
-.g_coefficient_weights <- function(d_mean, object_of_measurement, delta_weight = NULL) {
+# Delta_weight gives the share of each component in absolute error; by
+# default it is 1 for every component but that of the object of measurement.
+.g_coefficient_weights <- function(d_mean, object_of_measurement, delta_weight = NULL,
+                                   Delta_weight = NULL) {
   component_names <- colnames(d_mean)
   d_mean_values <- as.numeric(d_mean)
   tau_weight <- as.numeric(component_names == object_of_measurement)
-  Delta_weight <- 1 - tau_weight
+  if (is.null(Delta_weight)) {
+    Delta_weight <- 1 - tau_weight
+  }
   if (is.null(delta_weight)) {
     has_object <- vapply(
       component_names,

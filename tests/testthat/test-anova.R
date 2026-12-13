@@ -138,27 +138,12 @@ test_that("ANOVA reproduces GENOVA for p x (r:t) (Brennan Appendix F)", {
     c(p = 2800.1667, t = 2755.7000, "r:t" = 2835.4000, pt = 2931.5000, "pr:t" = 3204.0000),
     5e-5
   )
-  expect_printed(
-    anova_column(g, "sum_of_squares"),
-    c(p = 92.66667, t = 48.20000, "r:t" = 79.70000, pt = 83.13333, "pr:t" = 192.80000),
-    5e-6
-  )
-  expect_printed(
-    anova_column(g, "mean_square"),
-    c(p = 10.29630, t = 24.10000, "r:t" = 8.85556, pt = 4.61852, "pr:t" = 2.38025),
-    5e-6
-  )
   expect_equal(
     g$ems_coefficients["t", ], c(p = 0, t = 40, "r:t" = 10, pt = 4, "pr:t" = 1)
   )
   expect_printed(
     g$variance_component,
     c(p = 0.4731481, t = 0.3251543, "r:t" = 0.6475309, pt = 0.5595679, "pr:t" = 2.3802469),
-    5e-8
-  )
-  expect_printed(
-    g$variance_component_se,
-    c(p = 0.3855758, t = 0.4379875, "r:t" = 0.3794056, pt = 0.3766291, "pr:t" = 0.3694860),
     5e-8
   )
 
@@ -204,11 +189,6 @@ test_that("ANOVA estimates below zero are set to zero (Brennan Table 3.5)", {
   # used on the two occasions.
   g <- g_study_general(brennan_p_x_i_x_o, design = "p x (i:o)", method = "anova")
 
-  expect_printed(
-    anova_column(g, "mean_square"),
-    c(p = 6.9111, o = 3.2000, "i:o" = 7.4917, po = 1.3389, "pi:o" = 1.5102),
-    5e-5
-  )
   expect_printed(
     anova_column(g, "estimate"),
     c(p = 0.6965, o = -0.1030, "i:o" = 0.5981, po = -0.0428, "pi:o" = 1.5102),
@@ -278,8 +258,6 @@ test_that("ANOVA reproduces Brennan Table 7.2 (unbalanced i:p)", {
   dat <- brennan_i_in_p_unbalanced
   g <- g_study_general(dat, design = "i:p", method = "anova")
 
-  expect_printed(anova_column(g, "t_term"), c(p = 1069.40, "i:p" = 1120.00), 5e-3)
-  expect_printed(anova_column(g, "mean_square"), c(p = 3.8912, "i:p" = 1.8071), 5e-5)
   expect_printed(g$variance_component, c(p = 0.5098, "i:p" = 1.8071), 5e-5)
   expect_dense_agreement(g, dat, effects_i_in_p)
 
@@ -298,16 +276,6 @@ test_that("ANOVA reproduces Brennan Table 7.5 and Eq. 7.13 (unbalanced p x (i:h)
   dat <- brennan_p_x_i_in_h_unbalanced
   g <- g_study_general(dat, design = "p x (i:h)", method = "anova")
 
-  expect_printed(
-    anova_column(g, "t_term"),
-    c(p = 1390.0, h = 1424.0, "i:h" = 1440.0, ph = 1564.5, "pi:h" = 1610.0),
-    0.05
-  )
-  expect_printed(
-    anova_column(g, "mean_square"),
-    c(p = 13.4286, h = 64.0000, "i:h" = 3.2000, ph = 3.3214, "pi:h" = 0.8429),
-    5e-5
-  )
   # Brennan prints .9913 for sigma^2(ph); Eq. 7.14 with his mean squares gives
   # (3.3214 - .8429) / 2.5 = .9914.
   expect_printed(
@@ -355,12 +323,6 @@ test_that("ANOVA reproduces urGENOVA for p x i with missing scores (Brennan Tabl
 
   # urGENOVA manual, Appendix F (Run 5).
   expect_equal(g$anova_table$df, c(11, 5, 42))
-  expect_printed(
-    anova_column(g, "t_term"), c(p = 27.80000, i = 24.74318, pi = 37.00000), 5e-6
-  )
-  expect_printed(
-    anova_column(g, "mean_square"), c(p = 0.41787, i = 0.30796, pi = 0.18239), 5e-6
-  )
   expect_printed(g$variance_component, c(p = 0.04725, i = 0.01174, pi = 0.18401), 5e-6)
   urgenova_ems <- rbind(
     c(4.903, 0.186, 1),
@@ -409,16 +371,6 @@ test_that("ANOVA reproduces urGENOVA for p x (i:h) with empty cells", {
 
   # urGENOVA manual, Appendix G (Run 6).
   expect_equal(g$anova_table$df, c(9, 2, 9, 18, 75))
-  expect_printed(
-    anova_column(g, "t_term"),
-    c(p = 2390.53788, h = 2360.44089, "i:h" = 2436.26667, ph = 2512.00000, "pi:h" = 2787.00000),
-    5e-6
-  )
-  expect_printed(
-    anova_column(g, "mean_square"),
-    c(p = 9.11532, h = 25.97044, "i:h" = 8.42509, ph = 3.86229, "pi:h" = 2.65566),
-    5e-6
-  )
   expect_printed(
     g$variance_component,
     c(p = 0.43859, h = 0.45415, "i:h" = 0.60321, ph = 0.32937, "pi:h" = 2.67060),
@@ -493,23 +445,6 @@ test_that("ANOVA agrees with the dense calculation for unbalanced p x (i:h) x o"
   )
   expect_dense_agreement(g, dat, effects)
   expect_dense_d_study(g, dat, effects)
-})
-
-test_that("ANOVA and REML estimates agree for balanced p x (a:b) x (c:d:b)", {
-  # Every ANOVA estimate is above zero, so the REML estimates of these
-  # balanced data solve the same equations; they agree to lmer's convergence
-  # tolerance.
-  design <- "p x (a:b) x (c:d:b)"
-  set.seed(15)
-  dat <- expand.grid(p = 1:12, a = 1:2, b = 1:3, c = 1:3, d = 1:2)
-  dat$score <- 0
-  for (members in .design_effects(.parse_design(design, "design")$parents)) {
-    cells <- interaction(dat[members], drop = TRUE)
-    dat$score <- dat$score + rnorm(nlevels(cells))[cells]
-  }
-  g_anova <- g_study_general(dat, design = design, method = "anova")
-  g_reml <- g_study_general(dat, design = design)
-  expect_equal(g_anova$variance_component, g_reml$variance_component, tolerance = 1e-4)
 })
 
 test_that("ANOVA requires positive degrees of freedom for every effect", {

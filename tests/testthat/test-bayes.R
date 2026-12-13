@@ -167,6 +167,15 @@ test_that("Arguments of method = \"bayes\" are checked", {
     g_study_general(brennan_p_x_i, design = "p x i", bayes_options = list(seed = 1)),
     "bayes_options is for method"
   )
+  for (arguments in list(list(family = "binomial"), list(family = "ordinal"),
+                         list(variables = "i"))) {
+    expect_error(
+      do.call(g_study_general, c(
+        list(brennan_p_x_i, design = "p x i", method = "bayes"), arguments
+      )),
+      "univariate studies of continuous scores"
+    )
+  }
   comparison <- compare_d_studies_general(
     g_study_general(brennan_p_x_i, design = "p x i"), object_of_measurement = "p",
     universe_sizes = c(i = Inf), d_sizes = list(i = 12)
@@ -228,9 +237,10 @@ test_that("The posterior of p x i agrees with its grid calculation (Table 2.3)",
 test_that("With a fixed facet, Eq. 3.34 is applied to each draw", {
   skip_on_cran()
   skip_if_not_installed("brms")
+  # In 0.1.2, bayes_options was the seventh argument.
   g <- g_study_general(
-    brennan_p_x_r_in_t, design = "p x (r:t)", fixed = "t", method = "bayes",
-    bayes_options = list(
+    brennan_p_x_r_in_t, "p x (r:t)", NULL, "score", "t", "bayes",
+    list(
       chains = 2, iter = 200, seed = 7, level = 0.8,
       control = list(adapt_delta = 0.95),
       prior = brms::set_prior("normal(0, 0.5)", class = "sd", group = "r:t")

@@ -35,11 +35,8 @@ facets (see Details).}
 the universe of admissible observations. \code{fully_crossed} allows either
 facet and \code{partially_nested} only \code{f1}. Requires complete, balanced data.}
 
-\item{method}{\code{"reml"} for a random-intercept linear mixed model fitted by
-REML, with standard errors from the observed information, \code{"anova"} for
-estimates from the expected mean squares (see ANOVA estimates), or
-\code{"bayes"} for the model of \code{"reml"} fitted by Markov chain Monte Carlo
-(see Bayesian estimates).}
+\item{method}{\code{"reml"} (default) or \code{"anova"} for estimates from the expected
+mean squares (see ANOVA estimates).}
 
 \item{bayes_options}{For \code{method = "bayes"}, an optional named list of
 arguments of \code{\link[brms:brm]{brms::brm()}}, such as \code{list(iter = 8000, seed = 1)}, and of
@@ -137,7 +134,7 @@ larger by a factor of up to sqrt((df + 2) / df).
 \section{Bayesian estimates}{
 
 With \code{method = "bayes"}, \code{\link[brms:brm]{brms::brm()}} (Bürkner, 2017) fits the model of
-\code{method = "reml"} by Markov chain Monte Carlo. It
+\code{method = "reml"} to continuous scores by Markov chain Monte Carlo. It
 needs the brms package and a C++ toolchain. The default is 4 chains of 4000
 iterations, half of them warmup, with
 \code{control = list(adapt_delta = 0.99, max_treedepth = 12)}; \code{bayes_options}

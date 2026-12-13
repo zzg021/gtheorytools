@@ -71,6 +71,26 @@
   return(invisible(NULL))
 }
 
+# Coefficients of the T terms, the mean first, in each sum of squares:
+# SS(alpha) is T(alpha) less T(mu) and the sums of squares of the effects
+# whose facets are among those of alpha.
+.ss_weights <- function(effect_names) {
+  facet_sets <- lapply(effect_names, .parse_effect)
+  names(facet_sets) <- effect_names
+  lower_effects <- .lower_effects(facet_sets)
+  result <- matrix(
+    0, nrow = length(effect_names), ncol = length(effect_names) + 1,
+    dimnames = list(effect_names, c("mean", effect_names))
+  )
+  for (effect in effect_names[order(lengths(facet_sets))]) {
+    result[effect, effect] <- 1
+    result[effect, "mean"] <- -1
+    result[effect, ] <- result[effect, ] -
+      colSums(result[lower_effects[[effect]], , drop = FALSE])
+  }
+  return(result)
+}
+
 # Coefficient of sigma^2(beta) in the expected T term of alpha (Brennan 2001,
 # Eq. 7.3): for each alpha cell, the squared numbers of scores in the cells of
 # the facets of alpha and beta together, summed and divided by the number of
@@ -128,6 +148,23 @@
   return(result)
 }
 
+# An estimate whose estimated sampling variance is below zero has an NA
+# standard error and NA covariances with the other estimates.
+.na_negative_variances <- function(vcov, labels) {
+  negative <- !is.na(diag(vcov)) & diag(vcov) < 0
+  if (any(negative)) {
+    warning(
+      "The estimated sampling variance of ",
+      paste(labels[negative], collapse = ", "),
+      " is below zero; its standard error is NA.",
+      call. = FALSE
+    )
+    vcov[negative, ] <- NA_real_
+    vcov[, negative] <- NA_real_
+  }
+  return(vcov)
+}
+
 # Random-effects variance components solve E[MS] = MS (Brennan 2001, Eq. 3.25),
 # so each estimate is a linear combination of mean squares. For balanced data
 # the mean squares are independent under normality, and the covariance of the
@@ -149,17 +186,7 @@
     vcov <- .anova_covariance_unbalanced(
       dat, effects, anova_table$df, ems_coefficients, vc
     )
-    negative <- diag(vcov) < 0
-    if (any(negative)) {
-      warning(
-        "The estimated sampling variance of ",
-        paste(effect_labels[negative], collapse = ", "),
-        " is below zero; its standard error is NA.",
-        call. = FALSE
-      )
-      vcov[negative, ] <- NA_real_
-      vcov[, negative] <- NA_real_
-    }
+    vcov <- .na_negative_variances(vcov, effect_labels)
   }
   dimnames(vcov) <- list(effects, effects)
   se <- sqrt(diag(vcov))

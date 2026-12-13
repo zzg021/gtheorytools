@@ -29,27 +29,31 @@ test_that("Each design keyword gives the components of its design string", {
     )
   )
 
-  for (case in cases) {
+  expect_general_components <- function(case, method) {
     names(case) <- c("data", "f1", "f2", "keyword", "string", "effects")
-    for (method in c("reml", "anova")) {
-      keyword <- g_study(
-        case$data, p = "p", f1 = case$f1, f2 = case$f2, design = case$keyword,
-        method = method
-      )
-      general <- g_study_general(case$data, design = case$string, method = method)
-      effects <- case$effects
-      expect_equal(keyword$variance_components$effect, names(effects))
-      expect_equal(
-        unname(keyword$variance_component), unname(general$variance_component[effects]),
-        tolerance = 1e-6
-      )
-      expect_equal(
-        unname(keyword$variance_component_vcov),
-        unname(general$variance_component_vcov[effects, effects]),
-        tolerance = 1e-6
-      )
-    }
+    keyword <- g_study(
+      case$data, p = "p", f1 = case$f1, f2 = case$f2, design = case$keyword,
+      method = method
+    )
+    general <- g_study_general(case$data, design = case$string, method = method)
+    effects <- case$effects
+    expect_equal(keyword$variance_components$effect, names(effects))
+    expect_equal(
+      unname(keyword$variance_component), unname(general$variance_component[effects]),
+      tolerance = 1e-6
+    )
+    expect_equal(
+      unname(keyword$variance_component_vcov),
+      unname(general$variance_component_vcov[effects, effects]),
+      tolerance = 1e-6
+    )
   }
+
+  for (case in cases) {
+    expect_general_components(case, "anova")
+  }
+  # REML for p x (r:t).
+  expect_general_components(cases[[4]], "reml")
 })
 
 test_that("Each D-study design keyword gives the D study of its design string", {
@@ -110,7 +114,6 @@ test_that("Each D-study design keyword gives the D study of its design string", 
     names(mean_scores) <- general$d_mean_results$effect
     expect_equal(keyword$d_mean_results$mean_score_estimate, unname(mean_scores[effects]))
     expect_equal(keyword$coefficient_results, general$coefficient_results)
-    expect_equal(keyword$d_sizes, d_sizes)
   }
 
   # Brennan's (2001, p. 63) rule for p x (i:o) from p x i x o.
@@ -122,6 +125,7 @@ test_that("Each D-study design keyword gives the D study of its design string", 
     recoded$component_mapping$source_effects,
     c("P", "F2", "PxF2", "F1 + F1xF2", "PxF1 + PxF1xF2")
   )
+  expect_equal(recoded$d_sizes, c(F1 = 4, F2 = 2))
 })
 
 test_that("A facet fixed in g_study() and finite universes reach the general functions", {

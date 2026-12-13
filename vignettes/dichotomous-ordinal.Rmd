@@ -1,0 +1,273 @@
+---
+title: "Dichotomous and ordinal scores"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Dichotomous and ordinal scores}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup}
+library(gtheorytools)
+options(digits = 4)
+```
+
+```{r glmmtmb, include = FALSE}
+knitr::opts_chunk$set(eval = requireNamespace("glmmTMB", quietly = TRUE))
+```
+
+For items scored 0 or 1, a linear D study describes the reliability
+of the proportion correct. A logit model assumes that each observed
+score reflects a continuous **latent response**. Its D study describes
+the reliability of the mean latent response (Choi, 2013).
+
+Use `family = "binomial"` for scores of 0 and 1 and `family = "ordinal"`
+for ordered ratings. The examples below use the optional `glmmTMB`
+package for binomial REML and ordinal models.
+
+## Dichotomous scores
+
+### A logit model for persons × items
+
+In `brennan_p_x_i`, 10 persons answer the same 12 items. The log odds
+of a correct response depend on the person and the item.
+
+$$
+\log\frac{P(X_{pi} = 1)}{P(X_{pi} = 0)} = \mu + P_p + I_i.
+$$
+
+This is a Rasch model with random person and item effects. Their
+variances are $\sigma_p^2$ and $\sigma_i^2$, respectively.
+
+```{r fit-pi-logit}
+g_logit <- g_study_general(brennan_p_x_i, design = "p x i", family = "binomial")
+g_logit
+```
+
+A correct response occurs when the latent response exceeds zero.
+The last row of the table gives the fixed logistic residual variance,
+$\pi^2/3 \approx 3.29$. REML estimates the person and item variances.
+
+### Facet measures
+
+The `measures` table lists person and item effects in logits. For random
+effects, `standard_error` gives the conditional standard deviation.
+
+```{r measures}
+person_measures <- subset(g_logit$measures, effect == "p")
+item_measures <- subset(g_logit$measures, effect == "i")
+person_measures
+item_measures
+```
+
+A higher person measure indicates greater ability. A higher item measure
+indicates an easier item. Here persons with the same total score have
+the same measure.
+
+### Reliability of the mean latent response
+
+For the mean latent response across $n'_i$ randomly sampled items,
+the variance components are
+
+$$
+\tau = \sigma_p^2, \qquad
+\delta = \frac{\pi^2/3}{n'_i}, \qquad
+\Delta = \frac{\sigma_i^2 + \pi^2/3}{n'_i}.
+$$
+
+These components determine $G$ and $\Phi$ as in a linear D study.
+
+```{r d-pi-logit}
+d_logit <- d_study_general(
+  g_logit,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf),
+  d_sizes = c(i = 12)
+)
+d_logit$coefficient_results
+```
+
+For comparison, fit a linear model to the same scores and repeat
+the 12-item D study.
+
+```{r compare-linear}
+g_linear <- g_study_general(brennan_p_x_i, design = "p x i")
+d_linear <- d_study_general(
+  g_linear,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf),
+  d_sizes = c(i = 12)
+)
+
+linear_results <- d_linear$coefficient_results
+logit_results <- d_logit$coefficient_results
+data.frame(
+  coefficient = c("G", "Phi"),
+  observed_mean_score = linear_results$estimate[match(c("G", "Phi"), linear_results$quantity)],
+  mean_latent_response = logit_results$estimate[match(c("G", "Phi"), logit_results$quantity)]
+)
+```
+
+For a 12-item test, the estimated $G$ is .84 for the proportion correct
+and .96 for the mean latent response.
+
+## EAP reliability
+
+The expected a posteriori (EAP) estimate of the person effect $P_p$ is
+its posterior mean given the total score $T_p$. Its reliability is the
+squared correlation between $P_p$ and that estimate.
+
+$$
+\text{EAP} = \frac{\operatorname{Var}(E[P_p \mid T_p])}{\sigma_p^2}.
+$$
+
+The D study reports `EAP` for $p \times i$ and $i:p$ designs. With random
+items, it averages reliability over test forms of the specified length.
+For 12 items, EAP reliability is .86.
+
+### Fixed items
+
+If every administration uses **the same 12 items**, set `fixed = "i"`
+in the G study. The D study then retains all 12 items.
+
+```{r fit-pi-fixed}
+g_logit_fixed <- g_study_general(
+  brennan_p_x_i,
+  design = "p x i",
+  family = "binomial",
+  fixed = "i"
+)
+g_logit_fixed$variance_components
+
+d_logit_fixed <- d_study_general(
+  g_logit_fixed,
+  object_of_measurement = "p",
+  universe_sizes = NULL
+)
+d_logit_fixed$coefficient_results
+```
+
+With fixed items, the model uses maximum likelihood. Item sampling
+contributes no error, so $\delta = \Delta$ and $G = \Phi$. EAP reliability
+for this form is .87.
+
+### Plan the number of items
+
+Returning to random items, which test lengths give an EAP reliability
+of at least .90?
+
+```{r compare-logit}
+comparison_logit <- compare_d_studies_general(
+  g_logit,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf),
+  d_sizes = list(i = c(6, 12, 18, 24))
+)
+comparison_logit
+find_d_designs(comparison_logit, coefficient = "EAP", target = 0.9)
+```
+
+Of the four lengths considered, only the 24-item test meets the target.
+Its estimated EAP reliability is .92.
+
+### Missing scores
+
+In `brennan_p_x_i_missing`, 12 persons each answer four to six items
+from a set of six (Brennan, 2001, Table 7.7). Fitting the logit model by
+maximum likelihood reproduces Choi's estimates (2013, Table 4).
+
+```{r fit-missing}
+g_missing <- g_study_general(
+  brennan_p_x_i_missing,
+  design = "p x i",
+  family = "binomial",
+  method = "ml"
+)
+g_missing$variance_components
+```
+
+Omit `d_sizes` to keep each person's observed item count. The D study
+calculates EAP reliability for each test length and averages the results
+over persons.
+
+```{r d-missing}
+d_missing <- d_study_general(
+  g_missing,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf)
+)
+d_missing$coefficient_results
+```
+
+## Ordered categories
+
+### A cumulative logit model for ratings
+
+In `brennan_p_x_r_in_t`, 10 persons complete three tasks. Each task has
+four raters who use a scale from 1 to 9. A cumulative logit model gives
+the log odds that a rating exceeds category $k$. The threshold $\kappa_k$
+separates categories $k$ and $k+1$.
+
+$$
+\log\frac{P(X_{prt} > k)}{P(X_{prt} \leq k)}
+  = P_p + T_t + R_{r:t} + (PT)_{pt} - \kappa_k.
+$$
+
+```{r fit-ordinal}
+g_ordinal <- g_study_general(
+  brennan_p_x_r_in_t,
+  design = "p x (r:t)",
+  family = "ordinal"
+)
+g_ordinal
+```
+
+The variance components are in squared logits, with a fixed residual
+variance of $\pi^2/3$. Higher rater measures indicate a tendency to give
+higher ratings.
+
+```{r rater-measures}
+subset(g_ordinal$measures, effect == "r:t")
+```
+
+Suppose we keep the same three tasks and sample four raters per task.
+
+```{r d-ordinal}
+d_ordinal <- d_study_general(
+  g_ordinal,
+  object_of_measurement = "p",
+  universe_sizes = c(r = Inf, t = 3),
+  d_sizes = c(r = 4, t = 3)
+)
+d_ordinal$coefficient_results
+```
+
+For this design, the mean latent response has $G = .79$ and $\Phi = .75$.
+
+### EAP reliability for ordered categories
+
+For ordinal scores, the EAP estimate depends on the sum of the category
+numbers. In `brennan_i_in_p`, each of 10 persons answers a different set
+of eight items scored from 0 to 9.
+
+```{r fit-ordinal-ip}
+g_ordinal_ip <- g_study_general(brennan_i_in_p, design = "i:p", family = "ordinal")
+d_ordinal_ip <- d_study_general(
+  g_ordinal_ip,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf),
+  d_sizes = c(i = 8)
+)
+d_ordinal_ip$coefficient_results
+```
+
+With items nested within persons, all error is specific to the person,
+so $G = \Phi = .65$. EAP reliability is also about .65.
+
+## References
+
+Brennan, R. L. (2001). *Generalizability theory*. Springer.
+
+Choi, J. (2013). *Advances in combining generalizability theory and item
+response theory* (Doctoral dissertation, University of California,
+Berkeley). <https://escholarship.org/uc/item/7qv174cb>

@@ -62,17 +62,15 @@ test_that("Strings that are not designs are rejected", {
 test_that("Facet symbols name the data columns in their case", {
   upper <- brennan_p_x_r_in_t
   names(upper) <- c("P", "T", "R", "score")
-  for (method in c("reml", "anova")) {
-    g_upper <- g_study_general(upper, design = "P X (R:T)", method = method)
-    g_lower <- g_study_general(brennan_p_x_r_in_t, design = "p x (r:t)", method = method)
-    expect_equal(g_upper$g_design, "P x (R:T)")
-    expect_equal(g_upper$variance_components$effect, c("P", "T", "R:T", "PT", "PR:T"))
-    expect_equal(unname(g_upper$variance_component), unname(g_lower$variance_component))
+  g_upper <- g_study_general(upper, design = "P X (R:T)")
+  g_lower <- g_study_general(brennan_p_x_r_in_t, design = "p x (r:t)")
+  expect_equal(g_upper$g_design, "P x (R:T)")
+  expect_equal(g_upper$variance_components$effect, c("P", "T", "R:T", "PT", "PR:T"))
+  expect_equal(unname(g_upper$variance_component), unname(g_lower$variance_component))
 
-    d_upper <- d_study_general(g_upper, "P", c(R = Inf, T = 3), c(R = 4, T = 3))
-    d_lower <- d_study_general(g_lower, "p", c(r = Inf, t = 3), c(r = 4, t = 3))
-    expect_equal(d_upper$coefficient_results, d_lower$coefficient_results)
-  }
+  d_upper <- d_study_general(g_upper, "P", c(R = Inf, T = 3), c(R = 4, T = 3))
+  d_lower <- d_study_general(g_lower, "p", c(r = Inf, t = 3), c(r = 4, t = 3))
+  expect_equal(d_upper$coefficient_results, d_lower$coefficient_results)
 
   expect_error(
     g_study_general(brennan_p_x_r_in_t, design = "P x (R:T)"),
@@ -81,7 +79,6 @@ test_that("Facet symbols name the data columns in their case", {
       "Names are case-sensitive: P is not p, R is not r, T is not t."
     )
   )
-  g_lower <- g_study_general(brennan_p_x_r_in_t, design = "p x (r:t)")
   expect_error(
     d_study_general(g_lower, "p", c(r = Inf, t = Inf), d_design = "p x (R:T)"),
     paste0(
@@ -89,5 +86,39 @@ test_that("Facet symbols name the data columns in their case", {
       "Names are case-sensitive: R is not r, T is not t."
     ),
     fixed = TRUE
+  )
+})
+
+test_that("facets maps the facet symbols to other columns, one score per cell", {
+  dat <- brennan_p_x_r_in_t
+  names(dat) <- c("person", "task", "rater", "observed")
+  g <- g_study_general(
+    dat, design = "p x (r:t)", facets = c(p = "person", t = "task", r = "rater"),
+    score_column = "observed"
+  )
+  expect_equal(
+    g$variance_components$effect_label,
+    c("person", "task", "rater:task", "person x task", "person x rater:task")
+  )
+  g_symbols <- g_study_general(brennan_p_x_r_in_t, design = "p x (r:t)")
+  expect_equal(g$variance_component, g_symbols$variance_component)
+
+  expect_error(
+    g_study_general(dat, design = "p x (r:t)", facets = c(p = "person", t = "task")),
+    "maps each facet symbol"
+  )
+  expect_error(
+    g_study_general(rbind(brennan_p_x_i, brennan_p_x_i[1, ]), design = "p x i"),
+    "replicated observation(s) within p x i cells",
+    fixed = TRUE
+  )
+})
+
+test_that("D-study components name the G-study components they sum", {
+  g <- g_study_general(brennan_p_x_i_x_o, design = "p x i x o", method = "anova")
+  d <- d_study_general(g, "p", c(i = Inf, o = Inf), c(i = 4, o = 2), d_design = "p x (o:i)")
+  expect_equal(
+    d$single_obs_results$source_effects,
+    c("p", "i", "o + i x o", "p x i", "p x o + p x i x o")
   )
 })

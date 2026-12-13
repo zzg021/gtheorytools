@@ -1,0 +1,419 @@
+---
+title: "Writing design strings"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Writing design strings}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup}
+library(gtheorytools)
+options(digits = 4)
+```
+
+Suppose everyone completes the same writing tasks and each task has its
+own raters. In `"p x (r:t)"`, persons are crossed with tasks and raters,
+and raters are nested within tasks.
+
+Use `g_study_general()` to estimate variance components, `d_study_general()`
+to plan one design, and `compare_d_studies_general()` to compare several.
+The examples use Brennan's (2001) data sets included in the package.
+
+## Crossed and nested facets
+
+A design string uses one-letter facet symbols, `x` for “crossed with,” a
+colon for “nested within,” and parentheses to group facets. By default the
+symbols are the names of the data columns.
+
+| Observed arrangement | `design` |
+|:--|:--|
+| Persons crossed with items | `"p x i"` |
+| Items nested within persons | `"i:p"` |
+| Persons crossed with items and occasions | `"p x i x o"` |
+| Raters nested within tasks, crossed with persons | `"p x (r:t)"` |
+| Raters nested within tasks, nested within persons | `"r:t:p"` |
+| Raters nested within tasks, crossed with persons and occasions | `"p x (r:t) x o"` |
+| Items nested within persons, crossed with occasions | `"(i:p) x o"` |
+
+In `brennan_p_x_r_in_t`, 10 persons complete three tasks. Four raters
+score each task.
+
+```{r fit-prt}
+g_prt <- g_study_general(brennan_p_x_r_in_t, design = "p x (r:t)")
+g_prt
+```
+
+The estimates match Brennan's Table 3.4. In his notation, `r:t` denotes
+raters within tasks and `pr:t` denotes the interaction of persons with
+raters within tasks.
+
+If the column names differ from the facet symbols, use `facets` to match
+each symbol to a column.
+
+```{r fit-prt-renamed}
+ratings <- brennan_p_x_r_in_t
+names(ratings) <- c("person", "task", "rater", "rating")
+g_prt_renamed <- g_study_general(
+  ratings,
+  design = "p x (r:t)",
+  facets = c(p = "person", r = "rater", t = "task"),
+  score_column = "rating"
+)
+g_prt_renamed$variance_components
+```
+
+## Planning several designs from one G study
+
+Here the object of measurement is the person (`p`). The sample sizes
+`d_sizes = c(r = 4, t = 3)` specify three tasks with four raters **per task**.
+
+```{r d-prt}
+d_prt <- d_study_general(
+  g_prt,
+  object_of_measurement = "p",
+  universe_sizes = c(r = Inf, t = Inf),
+  d_sizes = c(r = 4, t = 3)
+)
+d_prt$coefficient_results
+```
+
+Suppose each person completes a different set of tasks, each with its own
+raters. Use `d_design = "r:t:p"` to introduce this additional nesting.
+
+```{r fully-nested}
+d_prt_nested <- d_study_general(
+  g_prt,
+  object_of_measurement = "p",
+  universe_sizes = c(r = Inf, t = Inf),
+  d_sizes = c(r = 4, t = 3),
+  d_design = "r:t:p"
+)
+d_prt_nested$component_mapping
+d_prt_nested$coefficient_results
+```
+
+The `component_mapping` table shows which G-study components combine
+in the D study.
+
+$$
+\sigma_{t:p}^2 = \sigma_t^2 + \sigma_{pt}^2, \qquad
+\sigma_{r:t:p}^2 = \sigma_{r:t}^2 + \sigma_{pr:t}^2.
+$$
+
+Every error component is now specific to the person, so $G = \Phi$.
+
+Similarly, we can use a $p \times i \times o$ G study to plan a test with
+different items on each occasion (Brennan, Table 4.5).
+
+```{r recode-pio}
+g_pio <- g_study_general(brennan_p_x_i_x_o, design = "p x i x o")
+d_pio_nested <- d_study_general(
+  g_pio,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf, o = Inf),
+  d_sizes = c(i = 4, o = 2),
+  d_design = "p x (i:o)"
+)
+d_pio_nested$d_mean_results
+```
+
+## How large is the universe?
+
+### Sample sizes and universe sizes
+
+A D study specifies how many conditions we plan to sample and the
+universe of conditions to which we want to generalize.
+
+| Symbol | Meaning | Where it appears |
+|:--|:--|:--|
+| $n_f$ | Observed G-study count | The data |
+| $N_f$ | Size of the universe of admissible observations | `fixed` in `g_study_general()` means $N_f = n_f$ |
+| $n'_f$ | Planned D-study count | `d_sizes` |
+| $N'_f$ | Size of the universe of generalization | `universe_sizes` |
+
+For each facet we sample, compare the planned sample size with the
+universe size.
+
+| Interpretation | Sizes | Example |
+|:--|:--|:--|
+| Random, infinite universe | $N'_f = \infty$ | 12 items from an open-ended item universe |
+| Finite universe | $n'_f < N'_f < \infty$ | 12 items from a universe of 24 |
+| Fixed | $n'_f = N'_f$ | All 3 of the specified tasks |
+
+### Twelve items from a universe of 24
+
+For persons crossed with items, define $a_i = 1/n'_i - 1/N'_i$, with
+$1/\infty = 0$. Then
+
+$$
+\tau = \sigma_p^2 + \frac{\sigma_{pi}^2}{N'_i}, \qquad
+\delta = \sigma_{pi}^2 a_i, \qquad
+\Delta = (\sigma_i^2 + \sigma_{pi}^2)a_i.
+$$
+
+A person's average interaction with the items in a finite universe
+contributes to their universe score.
+
+```{r finite-pi}
+g_pi <- g_study_general(brennan_p_x_i, design = "p x i")
+
+d_pi <- d_study_general(
+  g_pi,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf),
+  d_sizes = c(i = 12)
+)
+d_pi_finite <- d_study_general(
+  g_pi,
+  object_of_measurement = "p",
+  universe_sizes = c(i = 24),
+  d_sizes = c(i = 12)
+)
+
+data.frame(
+  quantity = d_pi$coefficient_results$quantity,
+  infinite_universe = d_pi$coefficient_results$estimate,
+  universe_of_24 = d_pi_finite$coefficient_results$estimate
+)
+```
+
+Drawing 12 items from a universe of 24 halves both error variances
+compared with sampling from an infinite universe. The estimate of $G$
+rises from .84 to .92 and $\Phi$ from .77 to .88.
+
+### Fixed tasks and a finite rater universe
+
+With the three tasks fixed and four raters per task from an infinite
+universe (Brennan, Table 4.8),
+
+$$
+\tau = \sigma_p^2 + \frac{\sigma_{pt}^2}{3}, \qquad
+\delta = \frac{\sigma_{pr:t}^2}{3n'_r}, \qquad
+\Delta = \frac{\sigma_{r:t}^2 + \sigma_{pr:t}^2}{3n'_r}.
+$$
+
+Now suppose each task has a pool of eight raters. The multiplier for
+rater variability changes from $1/n'_r$ to $1/n'_r - 1/N'_r$, where
+$N'_r = 8$. The universe-score variance increases by
+$\sigma_{pr:t}^2/(3N'_r)$.
+
+```{r finite-prt}
+d_prt_fixed <- d_study_general(
+  g_prt,
+  object_of_measurement = "p",
+  universe_sizes = c(r = Inf, t = 3),
+  d_sizes = c(r = 4, t = 3)
+)
+d_prt_finite_raters <- d_study_general(
+  g_prt,
+  object_of_measurement = "p",
+  universe_sizes = c(r = 8, t = 3),
+  d_sizes = c(r = 4, t = 3)
+)
+
+data.frame(
+  quantity = d_prt_fixed$coefficient_results$quantity,
+  infinite_raters = d_prt_fixed$coefficient_results$estimate,
+  eight_raters_per_task = d_prt_finite_raters$coefficient_results$estimate
+)
+```
+
+### Facets fixed in the G study
+
+If the three observed tasks are the entire universe of admissible tasks,
+set `fixed = "t"` in the G study (Brennan, Appendix F).
+
+```{r fit-prt-fixed}
+g_prt_fixed <- g_study_general(
+  brennan_p_x_r_in_t,
+  design = "p x (r:t)",
+  fixed = "t"
+)
+g_prt_fixed$variance_components
+```
+
+The task main effect is fixed, so its variance estimate appears as `NA`.
+The person variance for these tasks is
+$\sigma^2(p \mid T) = \sigma_p^2 + \sigma_{pt}^2/3$. Every D study uses
+all three tasks, so we specify only the number of raters per task.
+
+```{r compare-prt-fixed}
+compare_d_studies_general(
+  g_prt_fixed,
+  object_of_measurement = "p",
+  universe_sizes = c(r = Inf),
+  d_sizes = list(r = 1:4)
+)
+```
+
+With four raters per task, we obtain the same coefficients as when we
+fixed the tasks in the D study and sampled raters from an infinite universe.
+
+## Another object of measurement
+
+Any nonnested random facet can be the object of measurement. To compare
+item difficulty, for example, we can estimate how reliably the proportion
+correct distinguishes items across samples of persons.
+
+```{r items-as-object}
+d_items <- d_study_general(
+  g_pi,
+  object_of_measurement = "i",
+  universe_sizes = c(p = Inf),
+  d_sizes = c(p = 10)
+)
+d_items$coefficient_results
+```
+
+Now $\tau = \sigma_i^2$, $\delta = \sigma_{pi}^2/n'_p$, and
+$\Delta = (\sigma_p^2 + \sigma_{pi}^2)/n'_p$. The item means over 10 persons
+have $G = .86$.
+
+## Unbalanced data
+
+### Unequal numbers of items per person
+
+In `brennan_i_in_p_unbalanced`, nine persons answer between three and
+five items each (Brennan, Table 7.2).
+
+```{r inspect-ip-unbalanced}
+table(brennan_i_in_p_unbalanced$p)
+```
+
+For unbalanced data, `method = "anova"` uses Henderson's Method 1,
+as in urGENOVA.
+
+```{r fit-ip-unbalanced}
+g_ip_unbalanced <- g_study_general(
+  brennan_i_in_p_unbalanced,
+  design = "i:p",
+  method = "anova"
+)
+g_ip_unbalanced
+```
+
+### Keeping the observed sample sizes
+
+Omit `d_sizes` to repeat the observed pattern of scores in the D study
+(Brennan, Sec. 7.2). Here each person receives the same number of items
+as in the G study.
+
+```{r d-ip-unbalanced}
+d_ip_unbalanced <- d_study_general(
+  g_ip_unbalanced,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf)
+)
+d_ip_unbalanced$d_mean_results
+d_ip_unbalanced$coefficient_results
+```
+
+To obtain the error variance of a person mean, divide $\sigma_{i:p}^2$
+by 3.913, the harmonic mean of the nine item counts. The `divisor`
+column gives this value.
+
+### Missing scores
+
+In `brennan_p_x_i_missing`, 12 persons each answer four to six items
+from a set of six. In all, 13 responses are missing (Brennan, Table 7.7).
+
+```{r fit-missing}
+g_missing <- g_study_general(
+  brennan_p_x_i_missing,
+  design = "p x i",
+  method = "anova"
+)
+d_missing <- d_study_general(
+  g_missing,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf)
+)
+d_missing$d_mean_results
+d_missing$coefficient_results
+```
+
+Because persons answered different subsets of items, item difficulty can
+affect their relative standing. The `delta_weight` column shows how much
+of each mean-score component contributes to relative error. The divisor
+for items is 4.768 (Brennan's $\ddot{n}_i$), and $\Delta = .041$.
+
+### Unequal numbers of items per passage
+
+In `brennan_p_x_i_in_h_unbalanced`, everyone answers the same eight
+items. Think of the three levels of $h$ as reading passages with two,
+four, and two items, respectively (Brennan, Table 7.5).
+
+```{r fit-pih}
+g_pih <- g_study_general(
+  brennan_p_x_i_in_h_unbalanced,
+  design = "p x (i:h)",
+  method = "anova"
+)
+d_pih <- d_study_general(
+  g_pih,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf, h = Inf)
+)
+d_pih$d_mean_results
+```
+
+The second passage carries twice as much weight as either of the others.
+The divisor for the passage and person-by-passage components is
+$n_{i+}^2 / \sum_h n_{i:h}^2 = 64/24 = 2.667$. For the item and
+person-by-item components, the divisor is eight.
+
+## ANOVA and REML estimates
+
+The default method for continuous scores is REML. With `method = "anova"`,
+`g_study_general()` solves the expected mean square equations and reports
+the ANOVA table and expected mean squares.
+
+```{r fit-prt-anova}
+g_prt_anova <- g_study_general(
+  brennan_p_x_r_in_t,
+  design = "p x (r:t)",
+  method = "anova"
+)
+g_prt_anova
+```
+
+For balanced data with positive variance estimates, ANOVA and REML give
+the same estimates. For unbalanced data, the estimates can differ, as
+they do in the passage example.
+
+```{r reml-anova-unbalanced}
+g_pih_reml <- g_study_general(brennan_p_x_i_in_h_unbalanced, design = "p x (i:h)")
+
+data.frame(
+  effect = g_pih$variance_components$effect,
+  anova = g_pih$variance_components$variance_estimate,
+  reml = g_pih_reml$variance_components$variance_estimate
+)
+```
+
+## Standard errors
+
+REML standard errors come from the observed information. ANOVA uses
+normal-theory estimates of the sampling variances and covariances.
+The D study uses the delta method to propagate this uncertainty to
+$\tau$, $\delta$, $\Delta$, $G$, and $\Phi$.
+
+In a comparison, `se_available` indicates which designs have standard
+errors. The `status` column identifies any warnings or errors.
+
+```{r inspect-uncertainty}
+comparison_prt <- compare_d_studies_general(
+  g_prt,
+  object_of_measurement = "p",
+  universe_sizes = c(r = Inf, t = Inf),
+  d_sizes = data.frame(r = c(12, 6, 4, 3, 2, 2), t = 1:6)
+)
+comparison_prt$scenarios[, c(
+  "r", "t", "G", "se_G", "Phi", "se_Phi", "se_available", "status"
+)]
+```
+
+## Reference
+
+Brennan, R. L. (2001). *Generalizability theory*. Springer.

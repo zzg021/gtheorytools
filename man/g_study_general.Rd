@@ -10,8 +10,10 @@ g_study_general(
   facets = NULL,
   score_column = "score",
   fixed = NULL,
-  method = c("reml", "anova", "bayes"),
-  bayes_options = NULL
+  method = c("reml", "anova", "ml", "bayes"),
+  bayes_options = NULL,
+  variables = NULL,
+  family = c("gaussian", "binomial", "ordinal")
 )
 }
 \arguments{
@@ -32,16 +34,25 @@ uses the symbols as the column names.}
 admissible observations, such as \code{"t"} or \code{c("b", "c")}. Requires
 complete, balanced data.}
 
-\item{method}{\code{"reml"} for a random-intercept linear mixed model fitted by
-REML, with standard errors from the observed information, \code{"anova"} for
-estimates from the expected mean squares (see ANOVA estimates), or
-\code{"bayes"} for the model of \code{"reml"} fitted by Markov chain Monte Carlo
-(see Bayesian estimates).}
+\item{method}{\code{"reml"} (default), or \code{"anova"} for linear-model estimates
+from the expected mean squares (see ANOVA estimates). For dichotomous
+scores, \code{"ml"} selects maximum likelihood (see Dichotomous scores).
+\code{"bayes"} fits the model of \code{"reml"} by Markov chain Monte Carlo (see
+Bayesian estimates).}
 
 \item{bayes_options}{For \code{method = "bayes"}, an optional named list of
 arguments of \code{\link[brms:brm]{brms::brm()}}, such as \code{list(iter = 8000, seed = 1)}, and of
 \code{level}, the level of the credible intervals, .95 by default (see
 Bayesian estimates).}
+
+\item{variables}{Optional symbol of the facet whose levels are the
+variables of a multivariate G study, such as \code{"v"} (see Multivariate G
+studies).}
+
+\item{family}{\code{"gaussian"} for the linear model, \code{"binomial"} for
+scores of 0 and 1 and the logit model with normal random effects (see
+Dichotomous scores), or \code{"ordinal"} for scores in ordered categories and
+the cumulative logit model (see Ordinal scores).}
 }
 \value{
 An object of class \code{g_study_general}, a list with the following
@@ -56,7 +67,7 @@ are the bounds of the credible intervals.}
 \code{variance_component_vcov}}{The fitted variance components,
 their standard errors, and the covariance matrix used by
 \code{\link[=d_study_general]{d_study_general()}}.}
-\item{\code{method}}{The estimation method.}
+\item{\code{method}, \code{family}}{The estimation method used and the family.}
 \item{\code{anova_table}}{With \code{method = "anova"}, a data frame of
 degrees of freedom, T terms (Brennan, 2001, Eq. 7.1), sums of squares,
 mean squares, and the random effects estimates before those below zero
@@ -70,9 +81,9 @@ effect.}
 \item{\code{bayes_settings}}{With \code{method = "bayes"}, the priors, the
 level of the credible intervals, and the effects with fewer than 5
 levels.}
-\item{\code{fit}}{The fitted \code{lmer} or \code{brms} model.}
+\item{\code{fit}}{The fitted \code{lmer}, \code{glmer}, \code{glmmTMB}, or \code{brms} model.}
 \item{\code{fit_diagnostics}}{Singularity and convergence information,
-with messages and warnings from \code{lmer}. With \code{method = "bayes"}, the
+with messages and warnings from the fit. With \code{method = "bayes"}, the
 number of draws, the largest R-hat and smallest effective sample size
 of the standard deviations, the number of divergent transitions, and
 the warnings of brms.}
@@ -86,14 +97,57 @@ the pattern used by \code{\link[=d_study_general]{d_study_general()}} for unbala
 \item{\code{balanced}}{Whether every cell holds one score and each nested
 facet has the same number of levels in every cell of the facets it is
 nested within.}
+\item{\code{measures}}{With \code{family = "binomial"} or \code{"ordinal"},
+estimated facet measures and their uncertainty, in logits (see
+Dichotomous scores).}
+\item{\code{parameter_vcov}}{With \code{family = "binomial"} or
+\code{"ordinal"}, the covariance matrix of the SDs of the random effects,
+fixed effects, and ordinal thresholds, in that order.}
 }
 Elements for the other methods are \code{NULL}.
+
+With \code{variables}, an object of class \code{g_study_multivariate}, a list with
+the following elements:
+\describe{
+\item{\code{variance_components}}{A data frame with a row for each
+variance component (\code{variable_1} equal to \code{variable_2}) and each
+covariance component, with standard errors.}
+\item{\code{component_matrices}, \code{standard_error_matrices}}{For
+each effect, the matrix of variance and covariance components over the
+variables and the matrix of their standard errors. An effect with a
+facet nested within the variables has \code{NA} covariances.}
+\item{\code{mean_square_matrices}}{With \code{method = "anova"}, for each
+effect, the mean squares of the variables on the diagonal and the mean
+products off it.}
+\item{\code{anova_tables}}{With \code{method = "anova"}, for each variable, a
+data frame of degrees of freedom, sums of squares, mean squares, and
+the variance estimates before those below zero are set to zero.}
+\item{\code{fit}, \code{fit_diagnostics}, \code{formula}}{With
+\code{method = "reml"}, the glmmTMB fit, of the scores of each variable
+divided by their SD, its convergence diagnostics, and the model
+formula.}
+\item{\code{estimates}, \code{estimate_vcov}}{The estimates as computed
+and their covariance matrix.}
+\item{Design information}{\code{g_design}, \code{parents},
+\code{facet_columns}, \code{variable_facet}, \code{variable_levels},
+\code{linked_facets}, \code{independent_facets} (those nested within
+the variables), \code{effects}, \code{linked_effects}, and
+\code{sample_sizes}, a matrix with the G-study n of each facet for
+each variable (\code{NA} if it varies).}
+\item{\code{observed_design}, \code{balanced}}{The facet columns of the
+observed scores, and whether the data are balanced for each variable
+with the same cells of the linked facets.}
+\item{\code{common_cells}}{The number of cells of the linked facets in
+which each pair of variables both have scores.}
+}
 }
 \description{
 Estimates the variance components of a G study with any number of crossed
 and nested facets, written as a design string, by REML with \code{\link[lme4:lmer]{lme4::lmer()}}
 or from the ANOVA expected mean squares, or by Bayesian estimation with
-\code{\link[brms:brm]{brms::brm()}}.
+\code{\link[brms:brm]{brms::brm()}}. For dichotomous scores, \code{family = "binomial"} fits a logit
+model, and for ordinal scores \code{family = "ordinal"} fits a cumulative logit
+model.
 }
 \details{
 In \code{design}, \code{A:B} nests every facet of A within every facet of B, and a
@@ -149,7 +203,7 @@ larger by a factor of up to sqrt((df + 2) / df).
 \section{Bayesian estimates}{
 
 With \code{method = "bayes"}, \code{\link[brms:brm]{brms::brm()}} (Bürkner, 2017) fits the model of
-\code{method = "reml"} by Markov chain Monte Carlo. It
+\code{method = "reml"} to continuous scores by Markov chain Monte Carlo. It
 needs the brms package and a C++ toolchain. The default is 4 chains of 4000
 iterations, half of them warmup, with
 \code{control = list(adapt_delta = 0.99, max_treedepth = 12)}; \code{bayes_options}
@@ -179,6 +233,88 @@ size, and the number of divergent transitions, with the warnings of brms.
 An R-hat above 1.01 or an effective sample size below 400 calls for more
 iterations, and divergent transitions for a larger \code{adapt_delta}, such as
 \code{bayes_options = list(control = list(adapt_delta = 0.999))}.
+}
+
+\section{Multivariate G studies}{
+
+With \code{variables = "v"}, the levels of the facet v are the variables of a
+multivariate G study (Brennan, 2001, Ch. 9): fixed conditions, such as
+the content categories of a test, each with its own universe score. A
+facet crossed with v is linked, with the same conditions for every
+variable. A facet nested within v has its own conditions for each
+variable, and their number may differ across variables.\tabular{ll}{
+   Brennan's Table 9.2 \tab \code{design} \cr
+   p and i linked \tab \code{"p x i x v"} \cr
+   p linked, i nested within v \tab \code{"p x (i:v)"} \cr
+   p, i, and h linked \tab \code{"p x i x h x v"} \cr
+   p and h linked, i nested within h and v \tab \code{"p x (i:(h x v))"} \cr
+}
+
+
+The effects are those of the design without v. Each has a variance
+component for each variable, and an effect whose facets are all linked
+has a covariance component for each pair of variables. Missing scores and
+unequal numbers of nested conditions are allowed, and the variables may
+have different patterns of missing scores.
+
+With \code{method = "reml"}, \code{\link[glmmTMB:glmmTMB]{glmmTMB::glmmTMB()}} fits a mean for each variable
+and positive semidefinite component matrices. Standard errors use the
+observed information; a zero variance or a singular covariance matrix
+has \code{NA} standard errors. With every facet linked, fitting holds a small
+residual variance fixed for each variable, at 0.0001 times its score
+variance, and adds it to the reported residual matrix.
+
+With \code{method = "anova"}, variance components are the ANOVA estimates from
+all scores of each variable. Covariance components use the cells of the
+linked facets in which both variables have scores, averaging within each
+cell and solving the expected mean product equations (Secs. 9.4.2 and
+11.1.2). With persons as the only linked facet, the estimate is the
+covariance of the person means (Eq. 9.7). Variance estimates below zero
+are set to zero; covariance estimates are kept.
+
+The sampling variances and covariances of the ANOVA estimates are
+estimated without bias under normality, for balanced and unbalanced data.
+For a variance component the standard error is that of the univariate
+study of its variable, Brennan's Eq. 6.1 for balanced data; for a
+covariance component of balanced data it is larger than Eq. 9.53. An
+effect with 1 degree of freedom, as a linked facet with two levels has,
+gives its covariance components an \code{NA} standard error.
+}
+
+\section{Dichotomous scores}{
+
+\code{family = "binomial"} fits a logit model with a grand mean, normal random
+effects, and the fixed effects specified above. In \code{"p x i"} this is the
+Rasch model with random persons and items; \code{fixed = "i"} fixes the items.
+
+By default, estimation is by REML with \code{glmmTMB::glmmTMB()} when every
+facet is random and there is more than one random effect; otherwise it is
+by maximum likelihood with \code{\link[lme4:glmer]{lme4::glmer()}}. \code{method = "ml"} selects
+maximum likelihood in either case. Both use the Laplace approximation,
+except with one random effect, which uses adaptive quadrature. Standard
+errors use the observed information.
+
+Components are in squared logits, with a fixed logistic residual of
+\eqn{\pi^2 / 3}, whose SE is printed as \code{NA} and which remains error
+with fixed facets. \code{\link[=d_study_general]{d_study_general()}} gives the D study of the mean latent
+response (Choi, 2013). A Gaussian G study of the same scores gives the
+D study of the observed mean score.
+
+\code{measures} contains estimated facet main effects in logits; higher item
+measures indicate easier items. Random effects are conditional modes with
+approximate conditional SDs, treating the model parameters as known. Fixed
+effects are deviations from the mean over the fixed conditions, with
+standard errors.
+}
+
+\section{Ordinal scores}{
+
+With \code{family = "ordinal"}, \code{glmmTMB::glmmTMB()} fits a cumulative logit
+model by maximum likelihood with the Laplace approximation. Categories
+follow the factor levels or, for numeric scores, increasing values.
+Components, standard errors, latent-response D studies, and \code{measures}
+follow the conventions under Dichotomous scores. Higher measures indicate
+higher scores.
 }
 
 \examples{
@@ -220,13 +356,60 @@ g_study_general(
 )
 }
 
+# Two variables with the same persons and items (Table 9.3).
+g_study_general(
+  brennan_p_x_i_x_v, design = "p x i x v", method = "anova", variables = "v"
+)
+
+# The same study by REML.
+if (requireNamespace("glmmTMB", quietly = TRUE)) {
+  g_study_general(brennan_p_x_i_x_v, design = "p x i x v", variables = "v")
+}
+
+# The levels of h as three variables, with 2, 4, and 2 items of their own
+# (Table 9.1).
+g_study_general(
+  brennan_p_x_i_in_h_unbalanced, design = "p x (i:h)", method = "anova",
+  variables = "h"
+)
+
+# Two variables with different missing scores. The covariance components
+# are those of Table 11.7.
+g_study_general(
+  brennan_p_x_i_x_v_missing, design = "p x i x v", method = "anova",
+  variables = "v"
+)
+
+# The 0/1 scores of Table 7.7 with the logit model by maximum likelihood
+# (Choi, 2013, Table 4), and the measures of the persons and items.
+g_logit <- g_study_general(
+  brennan_p_x_i_missing, design = "p x i", family = "binomial", method = "ml"
+)
+g_logit
+g_logit$measures
+
+# The ratings of Table 3.4, from 1 to 9, with the cumulative logit model.
+if (requireNamespace("glmmTMB", quietly = TRUE)) {
+  g_study_general(brennan_p_x_r_in_t, design = "p x (r:t)", family = "ordinal")
+}
+
 }
 \references{
 Brennan, R. L. (2001). \emph{Generalizability theory}. Springer.
 
+Brooks, M. E., Kristensen, K., van Benthem, K. J., Magnusson, A., Berg,
+C. W., Nielsen, A., Skaug, H. J., Mächler, M., & Bolker, B. M. (2017).
+glmmTMB balances speed and flexibility among packages for zero-inflated
+generalized linear mixed modeling. \emph{The R Journal}, \emph{9}(2), 378--400.
+\doi{10.32614/RJ-2017-066}
+
 Bürkner, P.-C. (2017). brms: An R package for Bayesian multilevel models
 using Stan. \emph{Journal of Statistical Software}, \emph{80}(1), 1--28.
 \doi{10.18637/jss.v080.i01}
+
+Choi, J. (2013). \emph{Advances in combining generalizability theory and item
+response theory} (Doctoral dissertation, University of California,
+Berkeley). \url{https://escholarship.org/uc/item/7qv174cb}
 }
 \seealso{
 \code{\link[=d_study_general]{d_study_general()}}; \code{\link[=g_study]{g_study()}} for the one- and two-facet

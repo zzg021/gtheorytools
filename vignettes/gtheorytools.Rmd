@@ -1,0 +1,521 @@
+---
+title: "Get started with gtheorytools"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Get started with gtheorytools}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup}
+library(gtheorytools)
+options(digits = 4)
+```
+
+How many items does a test need? If each person receives 12 ratings,
+how should we divide them among tasks and raters?
+
+A generalizability (G) study estimates how much each source of variation
+contributes to scores. A decision (D) study uses those estimates to
+compare measurement designs. Four functions cover designs with one or
+two facets, such as items and occasions.
+
+| Function | Purpose |
+|:--|:--|
+| `g_study()` | Estimate variance components |
+| `d_study()` | Estimate coefficients for one design |
+| `compare_d_studies()` | Compare designs with different sample sizes |
+| `find_d_designs()` | Select designs that meet a target |
+
+The examples use four synthetic data sets from Brennan (2001), included in
+the package.
+
+| Example data | Arrangement | Scores per person |
+|:--|:--|:--|
+| `brennan_p_x_i` | Same items for everyone | 12 items |
+| `brennan_i_in_p` | Different items for each person | 8 items |
+| `brennan_p_x_i_x_o` | Same items on the same occasions | 4 items × 2 occasions |
+| `brennan_p_x_r_in_t` | Each task has its own raters | 3 tasks × 4 raters per task |
+
+The data are in **long format**, with one row per score and columns for
+the person and each measurement condition. If the score column has a name
+other than `score`, specify it with `score_column`.
+
+## The same items for everyone
+
+### Start with the variance components
+
+Ten persons respond to the same 12 items. The item scores are 0 or 1.
+
+```{r inspect-pi}
+head(brennan_p_x_i)
+with(brennan_p_x_i, table(p, i))
+```
+
+Each cell contains a 1 because each person answers each item once.
+Persons and items are **crossed**, written $p \times i$.
+
+Each score is the sum of the grand mean, a person effect, an item effect,
+and a residual.
+
+$$
+X_{pi} = \mu + P_p + I_i + (PI)_{pi}.
+$$
+
+The three variance components describe different sources of variation.
+
+| Component | What varies? |
+|:--|:--|
+| $\sigma_p^2$ | Persons' average performance over the item universe |
+| $\sigma_i^2$ | Item difficulty, shared by all persons |
+| $\sigma_{pi}^2$ | Person-specific responses to items, together with residual error |
+
+```{r fit-pi}
+g_pi <- g_study(
+  brennan_p_x_i,
+  p = "p",
+  f1 = "i",
+  design = "crossed"
+)
+g_pi
+```
+
+Use `p` for the person column and `f1` for the item column. The output
+labels them `P` and `F1`. By default, `g_study()` fits a linear mixed model
+by restricted maximum likelihood (REML). As in Brennan's Table 2.3,
+the person-by-item component is largest. Differences among persons
+account for about a fifth of the variance in individual item scores.
+
+### From individual observations to a mean score
+
+Suppose we report each person's **mean across $n'_i$ items**. The prime
+indicates the number of items we plan to administer, which may differ
+from the 12 used in the G study.
+
+The D-study output uses five labels.
+
+| Output | Meaning |
+|:--|:--|
+| `tau`, $\tau$ | Universe-score variance, Brennan's $\sigma^2(\tau)$ |
+| `delta`, $\delta$ | Relative error variance, Brennan's $\sigma^2(\delta)$ |
+| `Delta`, $\Delta$ | Absolute error variance, Brennan's $\sigma^2(\Delta)$ |
+| `G` | Generalizability coefficient, Brennan's $E\rho^2$ |
+| `Phi`, $\Phi$ | Dependability coefficient |
+
+For this design,
+
+$$
+\tau = \sigma_p^2, \qquad
+\delta = \frac{\sigma_{pi}^2}{n'_i}, \qquad
+\Delta = \frac{\sigma_i^2 + \sigma_{pi}^2}{n'_i}.
+$$
+
+Item difficulty shifts everyone's score together, so it contributes to
+absolute error only. Person-by-item differences change the ordering of
+persons, so they contribute to both. The two coefficients are
+
+$$
+G = \frac{\tau}{\tau + \delta}, \qquad
+\Phi = \frac{\tau}{\tau + \Delta}.
+$$
+
+Use $G$ for a relative decision such as ranking persons, and $\Phi$ for an
+absolute decision such as comparing scores with a cut score.
+
+```{r d-pi}
+d_pi <- d_study(
+  g_pi,
+  universe_sizes = c(F1 = Inf),
+  d_sizes = c(F1 = 12)
+)
+d_pi
+```
+
+Here we plan to administer 12 items (`d_sizes`) sampled from an infinite
+universe (`universe_sizes`), as in Brennan's Table 2.4.
+
+The first table gives the components for one item. For the 12-item mean,
+the second table divides the item and person-by-item components by 12
+and leaves the person component unchanged.
+
+You can also calculate the coefficients from the G-study estimates.
+
+```{r hand-calculation-pi}
+vc_pi <- g_pi$variance_component
+tau_pi <- unname(vc_pi["P"])
+delta_pi <- unname(vc_pi["PxF1"]) / 12
+absolute_pi <- unname(vc_pi["F1"] + vc_pi["PxF1"]) / 12
+
+c(
+  G = tau_pi / (tau_pi + delta_pi),
+  Phi = tau_pi / (tau_pi + absolute_pi)
+)
+```
+
+The 12-item mean score has $G = .844$ and $\Phi = .773$.
+
+## Different items for each person
+
+### What nesting changes
+
+Now each of 10 persons answers a different set of eight items. The label
+“item 1” refers to a different item for each person.
+
+```{r inspect-ip}
+head(brennan_i_in_p)
+```
+
+The design is $i:p$, read “items nested within persons.” These scores range
+from 0 to 9.
+
+$$
+X_{pi} = \mu + P_p + I_{i:p}, \qquad
+\operatorname{Var}(X_{pi}) = \sigma_p^2 + \sigma_{i:p}^2.
+$$
+
+Because each person has their own items, item difficulty and
+person-by-item differences combine in $\sigma_{i:p}^2$.
+
+```{r fit-ip}
+g_ip <- g_study(
+  brennan_i_in_p,
+  p = "p",
+  f1 = "i",
+  design = "nested"
+)
+g_ip
+```
+
+The estimates match Brennan's Table 2.9. For a mean across $n'_i$ items,
+
+$$
+\tau = \sigma_p^2, \qquad
+\delta = \Delta = \frac{\sigma_{i:p}^2}{n'_i}.
+$$
+
+```{r d-ip}
+d_ip <- d_study(
+  g_ip,
+  universe_sizes = c(F1 = Inf),
+  d_sizes = c(F1 = 8)
+)
+d_ip$coefficient_results
+```
+
+Here $G = \Phi$ because every error component is specific to the person.
+
+### Planning a nested design from a crossed G study
+
+We can also use the original crossed G study to plan a test with different
+items for each person. Set `d_design = "nested"` in the D study.
+
+```{r recode-pi-ip}
+d_pi_nested <- d_study(
+  g_pi,
+  universe_sizes = c(F1 = Inf),
+  d_sizes = c(F1 = 12),
+  d_design = "nested"
+)
+d_pi_nested$d_variance_component
+d_pi_nested$coefficient_results
+```
+
+With different items for each person, item difficulty can affect the
+ranking of persons. The nested design combines the two sources of error,
+$\sigma_{i:p}^2 = \sigma_i^2 + \sigma_{pi}^2$. For 12 items, $G$ in the
+nested design equals $\Phi$ in the crossed design.
+
+## Items and occasions
+
+### Seven sources of variation
+
+Ten persons answer the same four items on two occasions. Scores range
+from 0 to 9.
+
+```{r inspect-pio}
+head(brennan_p_x_i_x_o)
+```
+
+For $p \times i \times o$,
+
+$$
+X_{pio} = \mu + P_p + I_i + O_o
+  + (PI)_{pi} + (PO)_{po} + (IO)_{io} + (PIO)_{pio}.
+$$
+
+The model includes three main effects, three two-way interactions, and
+a three-way interaction combined with residual error. For example,
+$\sigma_{po}^2$ captures how much the change in performance from one
+occasion to the next varies across persons.
+
+```{r fit-pio}
+g_pio <- g_study(
+  brennan_p_x_i_x_o,
+  p = "p",
+  f1 = "i",
+  f2 = "o",
+  design = "fully_crossed"
+)
+g_pio
+```
+
+The estimates match Brennan's Table 3.3. In D studies based on `g_pio`,
+`F1` refers to items and `F2` to occasions.
+
+The bars show each component's share of the total variance. Color
+distinguishes main effects, interactions, and the residual.
+
+```{r plot-g-pio}
+#| fig.width: 5
+#| fig.height: 3
+#| fig.alt: "The residual accounts for 34% of the variance, followed by the person-by-item interaction at 21% and persons at 20%."
+plot(g_pio)
+```
+
+The residual accounts for 34% of the variance. The next largest components
+are the person-by-item interaction (21%) and differences among persons (20%).
+
+### Four items on two occasions
+
+For infinite item and occasion universes,
+
+$$
+\begin{aligned}
+\tau &= \sigma_p^2, \\
+\delta &= \frac{\sigma_{pi}^2}{n'_i}
+  + \frac{\sigma_{po}^2}{n'_o}
+  + \frac{\sigma_{pio}^2}{n'_i n'_o}, \\
+\Delta &= \delta + \frac{\sigma_i^2}{n'_i}
+  + \frac{\sigma_o^2}{n'_o}
+  + \frac{\sigma_{io}^2}{n'_i n'_o}.
+\end{aligned}
+$$
+
+Adding items reduces the contribution of the person-by-item interaction.
+To reduce the contribution of the person-by-occasion interaction,
+$\sigma_{po}^2/n'_o$, we need more occasions.
+
+```{r d-pio}
+d_pio <- d_study(
+  g_pio,
+  universe_sizes = c(F1 = Inf, F2 = Inf),
+  d_sizes = c(F1 = 4, F2 = 2)
+)
+d_pio$coefficient_results
+```
+
+For four items on two occasions, $G = .64$ and $\Phi = .55$
+(Brennan, Table 4.4).
+
+### Compare item and occasion counts
+
+Pass a **list** of sample sizes to `compare_d_studies()` to compare every
+combination. Three item counts and two occasion counts give six designs.
+
+```{r compare-pio}
+comparison_pio <- compare_d_studies(
+  g_pio,
+  universe_sizes = c(F1 = Inf, F2 = Inf),
+  d_sizes = list(F1 = c(4, 8, 16), F2 = c(1, 2))
+)
+comparison_pio
+```
+
+The data frame `comparison_pio$scenarios` contains one row per design.
+By default, `plot()` shows $G$ against the number of items, with separate
+lines for one and two occasions. Use `quantity = "Phi"` to plot $\Phi$.
+
+```{r plot-pio}
+#| fig.width: 7
+#| fig.height: 4.5
+#| fig.cap: "Estimated G for the candidate crossed designs."
+#| fig.alt: "Two lines show estimated G at 4, 8, and 16 items, for one or two occasions."
+plot(comparison_pio)
+```
+
+With eight responses per person, the two designs give similar estimates
+of $G$. Eight items on one occasion give .66, and four items repeated on
+two occasions give .64.
+
+### Different items on each occasion
+
+Suppose a future administration uses four items on each of two occasions,
+with new items on the second occasion. Within an occasion, everyone still
+receives the same items. The design is $p \times (i:o)$, items nested within
+occasions (Brennan, Table 4.5).
+
+```{r recode-pio}
+d_pio_nested <- d_study(
+  g_pio,
+  universe_sizes = c(F1 = Inf, F2 = Inf),
+  d_sizes = c(F1 = 4, F2 = 2),
+  d_design = "partially_nested",
+  d_nesting = "F1:F2"
+)
+d_pio_nested$coefficient_results
+```
+
+With `d_nesting = "F1:F2"`, items are nested within occasions. We now have
+four items **per occasion** and eight distinct items in all. Both
+$\sigma_{pi}^2$ and $\sigma_i^2$ are divided by eight. Using new items on
+the second occasion raises $G$ from .64 to .70.
+
+## Different raters for each task
+
+### A partially nested G study
+
+Ten persons complete three tasks. Raters 1–4 score everyone on task 1,
+raters 5–8 on task 2, and raters 9–12 on task 3.
+
+```{r inspect-prt}
+head(brennan_p_x_r_in_t)
+with(brennan_p_x_r_in_t, table(t, r))
+```
+
+In $p \times (r:t)$, raters are nested within tasks and persons are
+crossed with both. The five variance components are
+
+$$
+\sigma_p^2,\quad \sigma_t^2,\quad \sigma_{pt}^2,\quad
+\sigma_{r:t}^2,\quad \sigma_{p(r:t)}^2.
+$$
+
+```{r fit-prt}
+g_prt <- g_study(
+  brennan_p_x_r_in_t,
+  p = "p",
+  f1 = "t",
+  f2 = "r",
+  design = "partially_nested"
+)
+g_prt
+```
+
+The estimates match Brennan's Table 3.4. In a partially nested design,
+`f2` is nested within `f1`. Here `F1` counts tasks and `F2` counts raters
+per task.
+
+### Allocate a limited number of ratings
+
+With both universes infinite,
+
+$$
+\begin{aligned}
+\tau &= \sigma_p^2, \\
+\delta &= \frac{\sigma_{pt}^2}{n'_t}
+  + \frac{\sigma_{p(r:t)}^2}{n'_t n'_r}, \\
+\Delta &= \delta + \frac{\sigma_t^2}{n'_t}
+  + \frac{\sigma_{r:t}^2}{n'_t n'_r}.
+\end{aligned}
+$$
+
+Adding raters per task reduces only the second term of $\delta$.
+Adding tasks reduces both terms.
+
+Suppose each person can receive at most 12 ratings (Brennan, Table 4.6).
+A **data frame** of sizes lists only the combinations to compare.
+
+```{r compare-prt}
+comparison_prt <- compare_d_studies(
+  g_prt,
+  universe_sizes = c(F1 = Inf, F2 = Inf),
+  d_sizes = data.frame(F1 = 1:6, F2 = c(12, 6, 4, 3, 2, 2))
+)
+comparison_prt
+```
+
+With 12 ratings per person, moving from three tasks with four raters each
+to six tasks with two raters each raises $G$ from .55 to .62 and $\Phi$
+from .46 to .54. The five-task design uses only 10 ratings.
+
+### Keep the designs that meet a target
+
+Use `find_d_designs()` to select designs with $G \geq .55$.
+
+```{r select-prt}
+selection_prt <- find_d_designs(
+  comparison_prt,
+  coefficient = "G",
+  target = 0.55
+)
+selection_prt
+```
+
+Four designs meet the target. The table `selection_prt$designs` lists
+their estimates and standard errors. The plot shows all six designs in
+the order we supplied them. Filled points mark those that meet the target.
+
+```{r plot-select-prt}
+#| fig.width: 7
+#| fig.height: 4
+#| fig.alt: "A line joins the estimated G of six designs from 1 to 6 tasks, with a dashed line at .55."
+plot(selection_prt)
+```
+
+### The same three tasks in every administration
+
+Suppose we always use **these three tasks** and sample only the raters.
+To fix the tasks, set the universe size and the sample size to three
+(Brennan, Table 4.8).
+
+```{r d-prt-fixed}
+d_prt_fixed <- d_study(
+  g_prt,
+  universe_sizes = c(F1 = 3, F2 = Inf),
+  d_sizes = c(F1 = 3, F2 = 4)
+)
+d_prt_fixed$coefficient_results
+```
+
+The formulas become
+
+$$
+\tau = \sigma_p^2 + \frac{\sigma_{pt}^2}{3}, \qquad
+\delta = \frac{\sigma_{p(r:t)}^2}{3n'_r}, \qquad
+\Delta = \frac{\sigma_{r:t}^2 + \sigma_{p(r:t)}^2}{3n'_r}.
+$$
+
+A person's average interaction with these three tasks is now part of
+their universe score. The term $\sigma_{pt}^2/3$ contributes to $\tau$,
+and sampling raters is the only source of error.
+
+## Standard errors
+
+The standard error of $G$ reflects uncertainty in the estimated variance
+components. For the three fixed tasks above, $G = .77$ with a standard
+error of .11.
+
+The **standard error of measurement** describes how much a person's score
+varies across replications of the procedure. For an absolute decision,
+it is $\sqrt{\Delta}$, measured in the original score units.
+
+```{r sem}
+coefficients_fixed <- d_prt_fixed$coefficient_results
+sqrt(coefficients_fixed$estimate[coefficients_fixed$quantity == "Delta"])
+```
+
+## Design guide
+
+In these designs, persons (`p`) are the object of measurement. In the two
+designs with nested raters, `f2` is nested within `f1`.
+
+| Observed arrangement | `design` in `g_study()` | Facet arguments |
+|:--|:--|:--|
+| $p \times i$ | `"crossed"` | `f1 = "i"` |
+| $i:p$ | `"nested"` | `f1 = "i"` |
+| $p \times i \times o$ | `"fully_crossed"` | `f1 = "i", f2 = "o"` |
+| $p \times (r:t)$ | `"partially_nested"` | `f1 = "t", f2 = "r"` |
+| $r:t:p$ | `"fully_nested"` | `f1 = "t", f2 = "r"` |
+
+## Further reading
+
+- *Writing design strings* covers additional facets, other objects of
+  measurement, finite and fixed facets, missing scores, and ANOVA.
+- *Multivariate G and D studies* shows how to combine several scores
+  into a composite.
+- *Dichotomous and ordinal scores* introduces logit models, facet
+  measures, and EAP reliability.
+
+## Reference
+
+Brennan, R. L. (2001). *Generalizability theory*. Springer.

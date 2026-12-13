@@ -9,7 +9,8 @@ compare_d_studies_general(
   object_of_measurement,
   universe_sizes,
   d_sizes,
-  d_design = NULL
+  d_design = NULL,
+  weights = NULL
 )
 }
 \arguments{
@@ -26,13 +27,17 @@ fixed in the G study may be omitted.}
 \item{d_sizes}{D-study sample sizes, named by facet symbol: a named list
 of numeric vectors for all combinations (the first facet of the design
 varies fastest), a data frame with one combination per row, or a named
-numeric vector for one D study.}
+numeric vector for one D study. With variables, see the section below.}
 
 \item{d_design}{The D-study design, a design string with the facets of the
 G-study design, written as \code{design} in \code{\link[=g_study_general]{g_study_general()}}, such as
 \code{"p x (i:o)"}. Defaults to the G-study design, and may be more nested:
 each facet is nested within at least the facets it is nested within in
 the G study.}
+
+\item{weights}{For a G study with variables, the weights of the variables
+in the composite, in the order of the variables or named by them, used
+in every row.}
 }
 \value{
 An object of class \code{d_study_comparison_general}, a list with the
@@ -40,26 +45,49 @@ following elements:
 \describe{
 \item{\code{scenarios}}{A data frame with one row per D study. Columns
 contain the row number (\code{scenario}), facet sample sizes, estimates of
-\code{tau}, \code{delta}, \code{Delta}, \code{G}, and \code{Phi}, their \code{se_} columns,
+\code{tau}, \code{delta}, \code{Delta}, \code{G}, and \code{Phi}, and of \code{EAP} where it is
+defined, their \code{se_} columns,
 \code{se_available}, and \code{status} (\code{"ok"}, \code{"warning"}, or \code{"error"}) with
 the \code{warning} and \code{error} messages. See \code{\link[=d_study_general]{d_study_general()}} for the
-definitions of the variances and coefficients. From a G study with
-\code{method = "bayes"}, the estimates are posterior medians, the \code{se_}
-columns posterior standard deviations, and \code{lower_G}, \code{upper_G},
-\code{lower_Phi}, and \code{upper_Phi} the bounds of the credible intervals.}
+definitions of the variances and coefficients. With variables, the
+estimates are those of the composite, and a facet nested within the
+variables has a size column for each variable, such as \code{i_a} and
+\code{i_b}. From a G study with \code{method = "bayes"}, the estimates are
+posterior medians, the \code{se_} columns posterior standard deviations, and
+\code{lower_G}, \code{upper_G}, \code{lower_Phi}, and \code{upper_Phi} the bounds of the
+credible intervals.}
+\item{\code{variable_scenarios}}{With variables, a data frame with one
+row for each D study and variable: \code{scenario}, \code{variable}, and the
+estimates and \code{se_} columns of that variable.}
 \item{\code{coefficient_draws}, \code{level}}{From a G study with
 \code{method = "bayes"}, a list with the matrix of posterior draws of \code{tau},
 \code{delta}, \code{Delta}, \code{G}, and \code{Phi} of each D study, and the level of the
 credible intervals.}
 \item{Design information}{\code{g_design}, \code{d_design},
 \code{object_of_measurement}, \code{universe_sizes},
-\code{facet_columns}, and \code{fixed_facets}, which apply to all rows.}
+\code{size_columns} (the names of the size columns of \code{scenarios}),
+\code{facet_columns}, \code{fixed_facets}, and \code{family}, which
+apply to all rows; with variables, also \code{variable_facet},
+\code{variable_levels}, and \code{weights}.}
 }
 }
 \description{
 Evaluates combinations of facet sample sizes from one G study, with one
 object of measurement, one D-study design, and one set of universe sizes.
 }
+\section{Multivariate G studies}{
+
+For a G study with \code{variables}, each row is the D study of the composite
+with \code{weights}; by default the weights of each row are proportional to its
+number of conditions of each variable. A facet nested within the variables
+in the D study may have a size for each variable: a vector named by the
+levels of the variables is one set of sizes, and a list of such vectors
+gives several, as in
+\code{d_sizes = list(i = list(c(a = 6, b = 4), c(a = 8, b = 2)))}. In a data
+frame, such a facet is a list column. A vector without those names gives
+each of its numbers to every variable.
+}
+
 \examples{
 # p x i x o: 4, 8, or 16 items on 1 or 2 occasions (Brennan, 2001,
 # Table 4.4).
@@ -87,6 +115,29 @@ compare_d_studies_general(
   g_prt_fixed, object_of_measurement = "p",
   universe_sizes = c(r = Inf), d_sizes = list(r = 1:4)
 )
+
+# Two variables (Table 9.3): 6, 8, or 10 items, the same for both
+# variables, with the first variable weighted three times the second.
+g_v <- g_study_general(
+  brennan_p_x_i_x_v, design = "p x i x v", method = "anova", variables = "v"
+)
+compare_d_studies_general(
+  g_v, object_of_measurement = "p",
+  universe_sizes = c(i = Inf), d_sizes = list(i = c(6, 8, 10)),
+  weights = c(.75, .25)
+)
+
+# Different items for each variable: three ways to divide 12 items.
+comparison_v <- compare_d_studies_general(
+  g_v, object_of_measurement = "p",
+  universe_sizes = c(i = Inf),
+  d_sizes = list(i = list(
+    c("1" = 4, "2" = 8), c("1" = 6, "2" = 6), c("1" = 8, "2" = 4)
+  )),
+  d_design = "p x (i:v)"
+)
+comparison_v
+comparison_v$variable_scenarios
 
 }
 \seealso{
