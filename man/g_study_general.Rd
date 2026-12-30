@@ -79,8 +79,9 @@ expected mean square of alpha.}
 matrix of posterior draws of the fitted components, one column per
 effect.}
 \item{\code{bayes_settings}}{With \code{method = "bayes"}, the priors, the
-level of the credible intervals, and the effects with fewer than 5
-levels.}
+level of the credible intervals, the effects with fewer than 5 levels
+(\code{few_levels}), and whether each effect has
+fewer than 3 levels (\code{has_two_levels}).}
 \item{\code{fit}}{The fitted \code{lmer}, \code{glmer}, \code{glmmTMB}, or \code{brms} model.}
 \item{\code{fit_diagnostics}}{Singularity and convergence information,
 with messages and warnings from the fit. With \code{method = "bayes"}, the
@@ -111,7 +112,13 @@ the following elements:
 \describe{
 \item{\code{variance_components}}{A data frame with a row for each
 variance component (\code{variable_1} equal to \code{variable_2}) and each
-covariance component, with standard errors.}
+covariance component, with standard errors. With \code{method = "bayes"}, the
+columns \code{lower} and \code{upper} bound the credible intervals,
+\code{anova_estimate} is the ANOVA estimate, and \code{lkj_2} and \code{half_normal}
+are the medians under other priors (see Bayesian multivariate
+estimates).}
+\item{\code{correlations}}{With \code{method = "bayes"}, a data frame with the
+same columns for each correlation of an effect.}
 \item{\code{component_matrices}, \code{standard_error_matrices}}{For
 each effect, the matrix of variance and covariance components over the
 variables and the matrix of their standard errors. An effect with a
@@ -125,9 +132,18 @@ the variance estimates before those below zero are set to zero.}
 \item{\code{fit}, \code{fit_diagnostics}, \code{formula}}{With
 \code{method = "reml"}, the glmmTMB fit, of the scores of each variable
 divided by their SD, its convergence diagnostics, and the model
-formula.}
+formula. With \code{method = "bayes"}, the brms fit, its diagnostics as
+above, and its formula.}
 \item{\code{estimates}, \code{estimate_vcov}}{The estimates as computed
 and their covariance matrix.}
+\item{\code{variance_component_draws}, \code{bayes_settings}}{With
+\code{method = "bayes"}, the matrix of posterior draws of the components, one
+column per row of \code{variance_components}, and the settings as above, with
+the weights of the draws under the other priors
+(\code{prior_weights}).}
+\item{\code{anova_study}, \code{anova_message}}{With \code{method = "bayes"},
+the G study by \code{method = "anova"}, or the message of the error that
+prevented it.}
 \item{Design information}{\code{g_design}, \code{parents},
 \code{facet_columns}, \code{variable_facet}, \code{variable_levels},
 \code{linked_facets}, \code{independent_facets} (those nested within
@@ -226,13 +242,19 @@ computed for each draw, which gives the credible intervals of G and Phi,
 and \code{\link[=find_d_designs]{find_d_designs()}} can select D studies by the posterior probability
 of meeting a target. The variance of an effect with few levels has a wide
 interval and depends on its prior; the printed result names the effects
-with fewer than 5 levels.
+with fewer than 5 levels. A component that uses an effect with fewer than 3
+levels has an \code{NA} standard error: its posterior standard deviation is
+infinite, or cannot be estimated reliably from draws. With 3 to about 7
+levels the standard error varies from run to run, and the interval is a
+better summary.
 
 The printed result gives the largest R-hat, the smallest effective sample
 size, and the number of divergent transitions, with the warnings of brms.
 An R-hat above 1.01 or an effective sample size below 400 calls for more
 iterations, and divergent transitions for a larger \code{adapt_delta}, such as
 \code{bayes_options = list(control = list(adapt_delta = 0.999))}.
+
+For a multivariate study, see also Bayesian multivariate estimates.
 }
 
 \section{Multivariate G studies}{
@@ -279,6 +301,45 @@ study of its variable, Brennan's Eq. 6.1 for balanced data; for a
 covariance component of balanced data it is larger than Eq. 9.53. An
 effect with 1 degree of freedom, as a linked facet with two levels has,
 gives its covariance components an \code{NA} standard error.
+}
+
+\section{Bayesian multivariate estimates}{
+
+With \code{variables} and \code{method = "bayes"}, brms fits the scores of the
+variables as the responses of one model with the effects of
+\code{method = "reml"}. A linked effect has a standard deviation for each
+variable and a correlation matrix, and an effect nested within the variables
+has a standard deviation for each. With every facet linked, the residuals
+also have a correlation matrix, and a score that is missing for some of the
+variables of a cell is a parameter of the model.
+
+The mean of each variable has a flat prior, each standard deviation a half
+Student-t prior with 3 degrees of freedom and scale equal to the standard
+deviation of the scores of its variable, and each correlation matrix the
+prior LKJ(1), which is uniform over correlation matrices. In
+\code{\link[brms:set_prior]{brms::set_prior()}}, the correlations of the random effects have the class
+\code{"cor"} and those of the residuals the class \code{"rescor"}. With
+\code{resp = "v1"}, a prior is for the first level of the facet v; without
+\code{resp}, a prior for a mean or a standard deviation is for every variable that
+has none of its own. The \code{group} may be an effect of the design, as in
+\code{brms::set_prior("normal(0, 1)", class = "sd", group = "i:h", resp = "v1")}.
+
+Two comparisons show how much the results depend on the priors. The ANOVA
+estimates are given beside the posterior medians. The posterior medians
+under two other priors come from the same draws with new weights: \code{lkj_2}
+has LKJ(2) instead of LKJ(1) for every correlation matrix, and
+\code{half_normal} a half-normal prior with half the scale for every standard
+deviation. They are \code{NA} when \code{bayes_options} replaces the default prior in
+question, or when the weights leave an effective number of draws below 100.
+
+With few persons or few items, the data say little about the correlations.
+The posterior medians of the correlations of universe scores and of the
+composite's G and Phi then tend to be too low, more so with more variables,
+and their intervals may cover the true values less often than their level.
+
+Each quantity is computed for every draw before it is summarized, so the
+median of a sum is not the sum of the medians, and the median of a
+correlation is not the correlation of the medians.
 }
 
 \section{Dichotomous scores}{
@@ -364,6 +425,14 @@ g_study_general(
 # The same study by REML.
 if (requireNamespace("glmmTMB", quietly = TRUE)) {
   g_study_general(brennan_p_x_i_x_v, design = "p x i x v", variables = "v")
+}
+
+# Bayesian estimates of the same study.
+\dontrun{
+g_study_general(
+  brennan_p_x_i_x_v, design = "p x i x v", method = "bayes", variables = "v",
+  bayes_options = list(seed = 1)
+)
 }
 
 # The levels of h as three variables, with 2, 4, and 2 items of their own

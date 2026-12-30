@@ -55,14 +55,15 @@ variables has a size column for each variable, such as \code{i_a} and
 \code{i_b}. From a G study with \code{method = "bayes"}, the estimates are
 posterior medians, the \code{se_} columns posterior standard deviations, and
 \code{lower_G}, \code{upper_G}, \code{lower_Phi}, and \code{upper_Phi} the bounds of the
-credible intervals.}
+credible intervals; with variables, \code{anova_G} and \code{anova_Phi} are the
+ANOVA estimates.}
 \item{\code{variable_scenarios}}{With variables, a data frame with one
 row for each D study and variable: \code{scenario}, \code{variable}, and the
-estimates and \code{se_} columns of that variable.}
+same estimates and other columns for that variable.}
 \item{\code{coefficient_draws}, \code{level}}{From a G study with
 \code{method = "bayes"}, a list with the matrix of posterior draws of \code{tau},
-\code{delta}, \code{Delta}, \code{G}, and \code{Phi} of each D study, and the level of the
-credible intervals.}
+\code{delta}, \code{Delta}, \code{G}, and \code{Phi} of each D study, those of the
+composite with variables, and the level of the credible intervals.}
 \item{Design information}{\code{g_design}, \code{d_design},
 \code{object_of_measurement}, \code{universe_sizes},
 \code{size_columns} (the names of the size columns of \code{scenarios}),

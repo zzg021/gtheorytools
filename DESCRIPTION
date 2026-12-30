@@ -36,8 +36,8 @@ Description: Estimates variance and covariance components for univariate and
     facets, reports standard errors, and compares sample sizes against
     generalizability (G) or dependability (Phi) targets. Fits logit models
     for dichotomous scores and cumulative logit models for ordinal scores.
-    For univariate continuous scores, Bayesian estimation gives a D study
-    for each posterior draw.
+    For continuous scores, Bayesian estimation gives a D study for each
+    posterior draw.
 License: GPL-3
 URL: https://zzg021.github.io/gtheorytools/,
     https://github.com/zzg021/gtheorytools

@@ -130,18 +130,32 @@
   return(NA_real_)
 }
 
+# The columns of a comparison that hold the credible intervals of G and Phi
+# and, with variables, their ANOVA estimates. Each value is the column of the
+# table of coefficients that it comes from.
+.draw_columns <- function(multivariate) {
+  sources <- c(lower = "lower", upper = "upper")
+  if (multivariate) {
+    sources <- c(sources, anova = "anova_estimate")
+  }
+  result <- rep(sources, times = 2)
+  names(result) <- paste0(names(sources), "_", rep(c("G", "Phi"), each = length(sources)))
+  return(result)
+}
+
 # The estimates and standard errors of each variable in each D study of a
 # comparison, one row for each scenario and variable. `variable_results`
-# holds the table of each D study, NULL for one that failed.
-.variable_scenarios <- function(variable_results, variable_levels, quantities) {
+# holds the table of each D study, NULL for one that failed, and
+# `draw_columns` the result of .draw_columns(), or NULL.
+.variable_scenarios <- function(variable_results, variable_levels, quantities, draw_columns) {
   n_candidates <- length(variable_results)
   n_variables <- length(variable_levels)
   result <- data.frame(
     scenario = rep(seq_len(n_candidates), each = n_variables),
     variable = rep(variable_levels, n_candidates)
   )
-  for (quantity in c(quantities, paste0("se_", quantities))) {
-    result[[quantity]] <- rep(NA_real_, nrow(result))
+  for (column in c(quantities, paste0("se_", quantities), names(draw_columns))) {
+    result[[column]] <- rep(NA_real_, nrow(result))
   }
   for (i in seq_len(n_candidates)) {
     estimates <- variable_results[[i]]
@@ -155,6 +169,13 @@
       )
       result[[quantity]][rows] <- estimates$estimate[k]
       result[[paste0("se_", quantity)]][rows] <- estimates$standard_error[k]
+    }
+    for (column in names(draw_columns)) {
+      quantity <- sub(".*_", "", column)
+      k <- match(
+        paste(variable_levels, quantity), paste(estimates$variable, estimates$quantity)
+      )
+      result[[column]][rows] <- estimates[[draw_columns[[column]]]][k]
     }
   }
   return(result)
@@ -200,14 +221,15 @@
 #'     `i_b`. From a G study with `method = "bayes"`, the estimates are
 #'     posterior medians, the `se_` columns posterior standard deviations, and
 #'     `lower_G`, `upper_G`, `lower_Phi`, and `upper_Phi` the bounds of the
-#'     credible intervals.}
+#'     credible intervals; with variables, `anova_G` and `anova_Phi` are the
+#'     ANOVA estimates.}
 #'   \item{\code{variable_scenarios}}{With variables, a data frame with one
 #'     row for each D study and variable: `scenario`, `variable`, and the
-#'     estimates and `se_` columns of that variable.}
+#'     same estimates and other columns for that variable.}
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
 #'     `method = "bayes"`, a list with the matrix of posterior draws of `tau`,
-#'     `delta`, `Delta`, `G`, and `Phi` of each D study, and the level of the
-#'     credible intervals.}
+#'     `delta`, `Delta`, `G`, and `Phi` of each D study, those of the
+#'     composite with variables, and the level of the credible intervals.}
 #'   \item{Design information}{\code{g_design}, \code{d_design},
 #'     \code{object_of_measurement}, \code{universe_sizes},
 #'     \code{size_columns} (the names of the size columns of `scenarios`),
@@ -337,9 +359,11 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
   scenarios$se_available <- rep(FALSE, n_candidates)
   has_draws <- !is.null(g_study_result$variance_component_draws)
   coefficient_draws <- NULL
+  draw_columns <- NULL
   if (has_draws) {
     coefficient_draws <- vector("list", n_candidates)
-    for (column in c("lower_G", "upper_G", "lower_Phi", "upper_Phi")) {
+    draw_columns <- .draw_columns(multivariate)
+    for (column in names(draw_columns)) {
       scenarios[[column]] <- rep(NA_real_, n_candidates)
     }
   }
@@ -378,10 +402,9 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
     scenarios$se_available[i] <- all(is.finite(estimates$standard_error))
     if (has_draws) {
       coefficient_draws[[i]] <- result$coefficient_draws
-      for (quantity in c("G", "Phi")) {
-        k <- match(quantity, estimates$quantity)
-        scenarios[[paste0("lower_", quantity)]][i] <- estimates$lower[k]
-        scenarios[[paste0("upper_", quantity)]][i] <- estimates$upper[k]
+      for (column in names(draw_columns)) {
+        k <- match(sub(".*_", "", column), estimates$quantity)
+        scenarios[[column]][i] <- estimates[[draw_columns[[column]]]][k]
       }
     }
   }
@@ -409,7 +432,7 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
   )
   if (multivariate) {
     result$variable_scenarios <- .variable_scenarios(
-      variable_results, variable_levels, quantities
+      variable_results, variable_levels, quantities, draw_columns
     )
     result$variable_facet <- variable
     result$variable_levels <- variable_levels
@@ -479,7 +502,8 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
 .print_scenarios <- function(x, facets, digits, row.names, ...) {
   columns <- c("scenario", facets, "G", "Phi", intersect("EAP", names(x$scenarios)))
   if (!is.null(x$coefficient_draws)) {
-    columns <- c("scenario", facets, "G", "lower_G", "upper_G", "Phi", "lower_Phi", "upper_Phi")
+    shown <- c("G", "lower_G", "upper_G", "anova_G", "Phi", "lower_Phi", "upper_Phi", "anova_Phi")
+    columns <- c("scenario", facets, intersect(shown, names(x$scenarios)))
   }
   if (any(x$scenarios$status != "ok")) {
     columns <- c(columns, "status")
@@ -488,6 +512,9 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
   if (!is.null(x$coefficient_draws)) {
     cat("G and Phi are posterior medians, with ", 100 * x$level,
         "% equal-tailed credible intervals.\n", sep = "")
+  }
+  if ("anova_G" %in% names(x$scenarios)) {
+    cat("anova_G and anova_Phi are the ANOVA estimates.\n")
   }
   if (!is.null(x$eap_note)) {
     cat(x$eap_note, "\n", sep = "")

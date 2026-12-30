@@ -268,8 +268,9 @@
 #'     matrix of posterior draws of the fitted components, one column per
 #'     effect.}
 #'   \item{\code{bayes_settings}}{With `method = "bayes"`, the priors, the
-#'     level of the credible intervals, and the effects with fewer than 5
-#'     levels.}
+#'     level of the credible intervals, the effects with fewer than 5 levels
+#'     (\code{few_levels}), and whether each effect has
+#'     fewer than 3 levels (\code{has_two_levels}).}
 #'   \item{\code{fit}}{The fitted `lmer` or `brms` model.}
 #'   \item{\code{fit_diagnostics}}{Singularity and convergence information,
 #'     with messages and warnings from `lmer`. With `method = "bayes"`, the
@@ -373,6 +374,12 @@ g_study <- function(data, score_column = "score", p, f1, f2 = NULL, design,
   observed_design <- general$observed_design[names(facets)]
   names(observed_design) <- names(facet_columns)
   facet_names <- names(facet_columns)[-1]
+  bayes_settings <- general$bayes_settings
+  if (!is.null(bayes_settings)) {
+    bayes_settings$has_two_levels <- .rename_effect_vector(
+      bayes_settings$has_two_levels, effect_map
+    )
+  }
 
   result <- list(
     fit = general$fit,
@@ -401,7 +408,7 @@ g_study <- function(data, score_column = "score", p, f1, f2 = NULL, design,
     variance_component_draws = .rename_effect_matrix(
       general$variance_component_draws, effect_map
     ),
-    bayes_settings = general$bayes_settings
+    bayes_settings = bayes_settings
   )
   class(result) <- "g_study"
   return(result)

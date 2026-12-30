@@ -67,8 +67,9 @@ expected mean square of alpha.}
 matrix of posterior draws of the fitted components, one column per
 effect.}
 \item{\code{bayes_settings}}{With \code{method = "bayes"}, the priors, the
-level of the credible intervals, and the effects with fewer than 5
-levels.}
+level of the credible intervals, the effects with fewer than 5 levels
+(\code{few_levels}), and whether each effect has
+fewer than 3 levels (\code{has_two_levels}).}
 \item{\code{fit}}{The fitted \code{lmer} or \code{brms} model.}
 \item{\code{fit_diagnostics}}{Singularity and convergence information,
 with messages and warnings from \code{lmer}. With \code{method = "bayes"}, the
@@ -157,13 +158,19 @@ computed for each draw, which gives the credible intervals of G and Phi,
 and \code{\link[=find_d_designs]{find_d_designs()}} can select D studies by the posterior probability
 of meeting a target. The variance of an effect with few levels has a wide
 interval and depends on its prior; the printed result names the effects
-with fewer than 5 levels.
+with fewer than 5 levels. A component that uses an effect with fewer than 3
+levels has an \code{NA} standard error: its posterior standard deviation is
+infinite, or cannot be estimated reliably from draws. With 3 to about 7
+levels the standard error varies from run to run, and the interval is a
+better summary.
 
 The printed result gives the largest R-hat, the smallest effective sample
 size, and the number of divergent transitions, with the warnings of brms.
 An R-hat above 1.01 or an effective sample size below 400 calls for more
 iterations, and divergent transitions for a larger \code{adapt_delta}, such as
 \code{bayes_options = list(control = list(adapt_delta = 0.999))}.
+
+For a multivariate study, see also Bayesian multivariate estimates.
 }
 
 \examples{
