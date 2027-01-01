@@ -104,10 +104,7 @@
     weights %*% (variance_component - latent_residual) + latent_residual,
     nrow = 1, dimnames = list(NULL, effects)
   )
-  single_obs_cov <- NULL
-  if (se_available) {
-    single_obs_cov <- weights %*% variance_component_vcov %*% t(weights)
-  }
+  single_obs_cov <- .linear_combination_vcov(weights, variance_component_vcov)
   single_obs_draws <- NULL
   without_sd <- NULL
   if (!is.null(draws)) {
@@ -183,6 +180,9 @@
       call. = FALSE
     )
   }
+  if (!is.null(g_study_result$jackknife)) {
+    stop("cut_score needs a G study without jackknife.", call. = FALSE)
+  }
   if (is.null(g_study_result$scores) && is.null(g_study_result$grand_mean)) {
     stop(
       "cut_score needs the mean of all scores: give grand_mean to ",
@@ -256,10 +256,7 @@
   components <- prepared$single_obs[1, ] - prepared$latent_residual
   draws <- prepared$single_obs_draws
   combination_vcov <- function(weights) {
-    if (!prepared$se_available) {
-      return(matrix(NA_real_, nrow(weights), nrow(weights)))
-    }
-    return(weights %*% prepared$single_obs_cov %*% t(weights))
+    return(.linear_combination_vcov(weights, prepared$single_obs_cov))
   }
 
   facets <- names(d_values)
@@ -358,7 +355,7 @@
     if (!comparison) {
       d_mean_cov <- .draw_vcov(d_mean_draws, without_sd)
     }
-  } else if (!is.null(prepared$single_obs_cov)) {
+  } else {
     d_mean_cov <- .d_mean_vcov(prepared$single_obs, prepared$single_obs_cov, multiplier)
   }
 
@@ -372,9 +369,27 @@
     coefficient_weights[c("delta", "Delta"), , drop = FALSE], 2,
     multiplier[colnames(d_mean)], "*"
   )
+  # The coefficients of the G-study components in the mean-score components.
+  mean_score_weights <- multiplier[colnames(d_mean)] * prepared$component_weights
   coefficient_draws <- NULL
+  coefficient_jackknife <- NULL
   if (is.null(d_mean_draws)) {
     coefficient_results <- .g_coefficient(coefficients, d_mean_cov)
+    jackknife <- g_study_result$jackknife
+    if (!is.null(jackknife)) {
+      # G and Phi with each level deleted, in place of their derivatives in
+      # the components of the deleted facet.
+      deleted <- jackknife$estimates[, colnames(mean_score_weights), drop = FALSE]
+      coefficient_jackknife <- .g_coefficient_draws(
+        deleted %*% t(mean_score_weights), coefficient_weights
+      )[, c("G", "Phi")]
+      vcov <- .jackknife_vcov(
+        jackknife, coefficient_jackknife,
+        coefficient_weights[c("G", "Phi"), ] %*% mean_score_weights
+      )
+      rows <- match(c("G", "Phi"), coefficient_results$quantity)
+      coefficient_results$standard_error[rows] <- sqrt(diag(vcov))
+    }
   } else {
     coefficient_draws <- .g_coefficient_draws(d_mean_draws, coefficient_weights)
     coefficients_without_sd <- .coefficients_without_sd(coefficient_weights, without_sd)
@@ -391,11 +406,7 @@
   if (!is.null(prepared$cut_score)) {
     component_names <- colnames(d_mean)
     g_effects <- colnames(prepared$component_weights)
-    mean_score_weights <- multiplier[component_names] * prepared$component_weights
-    g_vcov <- NULL
-    if (prepared$se_available) {
-      g_vcov <- g_study_result$variance_component_vcov[g_effects, g_effects, drop = FALSE]
-    }
+    g_vcov <- g_study_result$variance_component_vcov[g_effects, g_effects, drop = FALSE]
     cut_score_results <- .cut_score_table(
       prepared$cut_score, prepared$grand_mean,
       g_study_result$variance_component[g_effects], g_vcov,
@@ -431,6 +442,7 @@
       coefficient_gradients = coefficient_gradients,
       error_gradients = error_gradients,
       coefficient_draws = coefficient_draws,
+      coefficient_jackknife = coefficient_jackknife,
       cut_score_results = cut_score_results
     ))
   }
@@ -506,6 +518,7 @@
     g_parents = prepared$design$g_parents,
     d_parents = prepared$design$d_parents,
     coefficient_draws = coefficient_draws,
+    coefficient_jackknife = coefficient_jackknife,
     level = prepared$level
   )
   class(result) <- "d_study_general"
@@ -518,7 +531,9 @@
 #' generalizability (G) and dependability (Phi) coefficients for one object
 #' of measurement and one set of facet sample sizes. Standard errors use the
 #' G-study covariance matrix and the delta method. From a G study with
-#' `method = "bayes"`, the D study is computed for each posterior draw.
+#' `method = "bayes"`, the D study is computed for each posterior draw, and
+#' with `jackknife`, G and Phi are computed with each level of its facet
+#' deleted.
 #'
 #' @param g_study_result The object returned by [g_study_general()].
 #' @param object_of_measurement The symbol of the facet whose levels are
@@ -545,8 +560,8 @@
 #'   the D study (see Multivariate D studies).
 #' @param cut_score Optional numeric vector of cut scores for
 #'   \eqn{\Phi(\lambda)}, in score units. Use a univariate G study of
-#'   observed scores fitted by REML or ANOVA, or supply `grand_mean`
-#'   in [g_study_from_summary()].
+#'   observed scores fitted by REML or ANOVA without `jackknife`, or supply
+#'   `grand_mean` in [g_study_from_summary()].
 #'
 #' @section Coefficients:
 #' The output labels `tau`, `delta`, and `Delta` denote universe-score
@@ -700,6 +715,8 @@
 #'     G study with `method = "bayes"`, this table and the tables of
 #'     components give posterior medians, posterior standard deviations, and
 #'     the bounds of the credible intervals, `lower` and `upper`.}
+#'   \item{\code{coefficient_jackknife}}{From a G study with `jackknife`, G and
+#'     Phi with each level of its facet deleted.}
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
 #'     `method = "bayes"`, the matrix of posterior draws of `tau`, `delta`,
 #'     `Delta`, `G`, and `Phi`, and of `EAP` where it is defined, and the level
@@ -730,8 +747,8 @@
 #'     mean-score component estimates as one-row matrices.}
 #'   \item{\code{d_variance_component_vcov}, \code{single_obs_vcov},
 #'     \code{d_mean_vcov}}{Covariance matrices for the corresponding component
-#'     estimates. `single_obs_vcov` and `d_mean_vcov` are `NULL` when
-#'     `se_available` is `FALSE`.}
+#'     estimates, with `NA` for the components that use a G-study component
+#'     without a standard error.}
 #'   \item{\code{coefficient_gradients}, \code{error_gradients}}{Matrices
 #'     with the derivatives of G and Phi, and of `delta` and `Delta`, with
 #'     respect to the single-observation components.}
@@ -740,8 +757,9 @@
 #'     \code{universe_sizes}, \code{d_sizes}, \code{facet_status}, and
 #'     \code{facet_labels}. `d_sizes` is `NULL` for the G-study pattern of
 #'     unbalanced data.}
-#'   \item{\code{se_available}}{Whether the G-study covariance matrix can
-#'     be used to calculate standard errors.}
+#'   \item{\code{se_available}}{Whether every G-study component has a
+#'     standard error. Where one has none, such as a component estimated at
+#'     zero, the standard errors of the quantities that use it are `NA`.}
 #'   \item{\code{family}}{The family of the G study.}
 #'   \item{\code{scores}, \code{observed_design}, \code{g_parents},
 #'     \code{d_parents}}{The observed scores and their facet columns, and the
@@ -972,15 +990,15 @@ print.d_study_general <- function(x, ..., digits = 7) {
   return(invisible(NULL))
 }
 
-# The printed D-study tables, after a note when standard errors are
-# unavailable.
+# The printed D-study tables, after a note when a G-study component has no
+# standard error.
 .print_d_study_tables <- function(x, digits) {
   if (!x$se_available) {
     cat("\n")
-    cat("Note: G-study standard errors are unavailable (a REML variance component\n")
-    cat("at the zero boundary, an unusable observed-information matrix, or an\n")
-    cat("ANOVA sampling variance below zero), so all D-study standard errors are\n")
-    cat("reported as NA.\n")
+    cat("Note: Some G-study components have no standard error (a variance component\n")
+    cat("estimated at zero, an unusable observed-information matrix, or an ANOVA\n")
+    cat("sampling variance below zero). The standard errors of the D-study\n")
+    cat("quantities that use them are NA.\n")
   }
   cat("\n")
   cat("D-study single-observation variance components:\n")

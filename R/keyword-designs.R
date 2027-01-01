@@ -223,6 +223,8 @@
 #'   facet and `partially_nested` only `f1`. Requires complete, balanced data.
 #' @param method `"reml"` (default) or `"anova"` for estimates from the expected
 #'   mean squares (see ANOVA estimates).
+#' @param jackknife Whether to delete the persons one at a time for jackknife
+#'   standard errors (see Jackknife standard errors). Requires balanced data.
 #'
 #' @details
 #' P, F1, and F2 correspond to the columns named by `p`, `f1`, and `f2`.
@@ -245,6 +247,7 @@
 #' set its sample size equal to its universe size in [d_study()].
 #'
 #' @inheritSection g_study_general ANOVA estimates
+#' @inheritSection g_study_general Jackknife standard errors
 #' @inheritSection g_study_general Bayesian estimates
 #'
 #' @returns An object of class `g_study`, a list with the following elements:
@@ -269,6 +272,11 @@
 #'   \item{\code{variance_component_draws}}{With `method = "bayes"`, the
 #'     matrix of posterior draws of the fitted components, one column per
 #'     effect.}
+#'   \item{\code{jackknife}}{With `jackknife = TRUE`, a list with the deleted
+#'     \code{facet}, the components with each person deleted
+#'     (\code{estimates}, a row for each person), and the part of their
+#'     covariance matrix from the sampling of the other facets
+#'     (\code{facet_vcov}).}
 #'   \item{\code{bayes_settings}}{With `method = "bayes"`, the priors, the
 #'     level of the credible intervals, the effects with fewer than 5 levels
 #'     (\code{few_levels}), and whether each effect has
@@ -347,8 +355,11 @@
 #' @export
 g_study <- function(data, score_column = "score", p, f1, f2 = NULL, design,
                     fixed = NULL, method = c("reml", "anova", "bayes"),
-                    bayes_options = NULL) {
+                    bayes_options = NULL, jackknife = FALSE) {
   method <- match.arg(method)
+  if (!isTRUE(jackknife) && !isFALSE(jackknife)) {
+    stop("jackknife must be TRUE or FALSE.", call. = FALSE)
+  }
   .check_keyword_design(p, f1, f2, design)
   facet_columns <- c(P = p, F1 = f1, F2 = f2)
   fixed_facet <- .resolve_keyword_fixed(fixed, design, facet_columns)
@@ -364,7 +375,7 @@ g_study <- function(data, score_column = "score", p, f1, f2 = NULL, design,
   fixed_symbol <- if (is.null(fixed_facet)) NULL else .keyword_symbols[[fixed_facet]]
   general <- .fit_g_study(
     data, keyword_design$string, facets, score_column, fixed_symbol, method, model_names,
-    bayes_options = bayes_options
+    bayes_options = bayes_options, jackknife = if (jackknife) "p"
   )
 
   anova_table <- NULL
@@ -381,6 +392,14 @@ g_study <- function(data, score_column = "score", p, f1, f2 = NULL, design,
     bayes_settings$has_two_levels <- .rename_effect_vector(
       bayes_settings$has_two_levels, effect_map
     )
+  }
+
+  jackknife_result <- general$jackknife
+  if (jackknife) {
+    jackknife_result$facet <- "P"
+    for (part in c("estimates", "facet_vcov")) {
+      jackknife_result[[part]] <- .rename_effect_matrix(jackknife_result[[part]], effect_map)
+    }
   }
 
   result <- list(
@@ -410,6 +429,7 @@ g_study <- function(data, score_column = "score", p, f1, f2 = NULL, design,
     variance_component_draws = .rename_effect_matrix(
       general$variance_component_draws, effect_map
     ),
+    jackknife = jackknife_result,
     bayes_settings = bayes_settings
   )
   class(result) <- "g_study"
@@ -635,6 +655,7 @@ print.g_study <- function(x, ..., digits = 7) {
     ),
     se_available = general$se_available,
     coefficient_draws = general$coefficient_draws,
+    coefficient_jackknife = general$coefficient_jackknife,
     level = general$level,
     general = general
   )
@@ -648,7 +669,8 @@ print.g_study <- function(x, ..., digits = 7) {
 #' generalizability (G) and dependability (Phi) coefficients for one set of
 #' facet sample sizes. Standard errors use the G-study covariance matrix
 #' and the delta method. From a G study with `method = "bayes"`, the D study is
-#' computed for each posterior draw.
+#' computed for each posterior draw, and with `jackknife`, G and Phi are
+#' computed with each person deleted.
 #'
 #' @inheritParams d_study_general
 #' @param g_study_result The object returned by [g_study()].
@@ -676,6 +698,8 @@ print.g_study <- function(x, ..., digits = 7) {
 #'     study with `method = "bayes"`, this table and the tables of components
 #'     give posterior medians, posterior standard deviations, and the bounds
 #'     of the credible intervals, `lower` and `upper`.}
+#'   \item{\code{coefficient_jackknife}}{From a G study with `jackknife`, G and
+#'     Phi with each person deleted.}
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
 #'     `method = "bayes"`, the matrix of posterior draws of `tau`, `delta`,
 #'     `Delta`, `G`, and `Phi`, and the level of the credible intervals.}
@@ -701,15 +725,16 @@ print.g_study <- function(x, ..., digits = 7) {
 #'     mean-score component estimates as one-row matrices.}
 #'   \item{\code{d_variance_component_vcov}, \code{single_obs_vcov},
 #'     \code{d_mean_vcov}}{Covariance matrices for the corresponding component
-#'     estimates. `single_obs_vcov` and `d_mean_vcov` are `NULL` when
-#'     `se_available` is `FALSE`.}
+#'     estimates, with `NA` for the components that use a G-study component
+#'     without a standard error.}
 #'   \item{Design information}{\code{g_design}, \code{d_design},
 #'     \code{d_nesting}, \code{n_facets}, \code{component_mapping},
 #'     \code{universe_sizes}, \code{d_sizes}, \code{facet_status}, and
 #'     \code{facet_labels}. `d_sizes` is `NULL` for the G-study pattern of
 #'     unbalanced data.}
-#'   \item{\code{se_available}}{Whether the G-study covariance matrix can
-#'     be used to calculate standard errors.}
+#'   \item{\code{se_available}}{Whether every G-study component has a
+#'     standard error. Where one has none, such as a component estimated at
+#'     zero, the standard errors of the quantities that use it are `NA`.}
 #'   \item{\code{general}}{The result of [d_study_general()] from which the
 #'     elements above are taken, with the persons and facets named p, a, and
 #'     b, for [conditional_sem()].}
@@ -910,6 +935,7 @@ compare_d_studies <- function(g_study_result, universe_sizes, d_sizes,
     facet_columns = g_study_result$facet_columns,
     fixed_facet = g_study_result$fixed_facet,
     coefficient_draws = general$coefficient_draws,
+    coefficient_jackknife = general$coefficient_jackknife,
     level = general$level,
     gradients = general$gradients,
     vcov_source = general$vcov_source,

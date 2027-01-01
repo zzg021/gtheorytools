@@ -66,9 +66,10 @@ following elements:
 \item{\code{scenarios}}{A data frame with one row per D study. Columns
 contain the row number (\code{scenario}), facet sample sizes, estimates of
 \code{tau}, \code{delta}, \code{Delta}, \code{G}, and \code{Phi}, and of \code{EAP} where it is
-defined, their \code{se_} columns,
-\code{se_available}, and \code{status} (\code{"ok"}, \code{"warning"}, or \code{"error"}) with
-the \code{warning} and \code{error} messages. See \code{\link[=d_study_general]{d_study_general()}} for the
+defined, their \code{se_} columns, \code{se_available}, which is \code{TRUE} when
+all of them are finite, and \code{status} (\code{"ok"}, \code{"warning"}, or
+\code{"error"}) with the \code{warning} and \code{error} messages. See
+\code{\link[=d_study_general]{d_study_general()}} for the
 definitions of the variances and coefficients. With variables, the
 estimates are those of the composite, and a facet nested within the
 variables has a size column for each variable, such as \code{i_a} and
@@ -86,6 +87,9 @@ error. With \code{cost}, \code{cost} is the cost of each D study.}
 \item{\code{variable_scenarios}}{With variables, a data frame with one
 row for each D study and variable: \code{scenario}, \code{variable}, and the
 same estimates and other columns for that variable.}
+\item{\code{coefficient_jackknife}}{From a G study with \code{jackknife}, a
+list with the matrix of G and Phi of each D study with each level of the
+facet deleted.}
 \item{\code{coefficient_draws}, \code{level}}{From a G study with
 \code{method = "bayes"}, a list with the matrix of posterior draws of \code{tau},
 \code{delta}, \code{Delta}, \code{G}, \code{Phi}, and, where it is defined, \code{EAP} of each
@@ -121,8 +125,9 @@ the reference, and \eqn{V} the covariance matrix of the estimates, the
 delta method gives
 \deqn{SE = \sqrt{(\mathbf g_1 - \mathbf g_0)^\top V
   (\mathbf g_1 - \mathbf g_0)}.}{SE = sqrt((g1 - g0)' V (g1 - g0)).}
-From a G study with \code{method = "bayes"}, the difference is computed for each
-posterior draw.
+From a G study with \code{jackknife}, the difference in G or Phi is computed with
+each level of its facet deleted, and from a G study with
+\code{method = "bayes"}, it is computed for each posterior draw.
 }
 
 \section{Multivariate G studies}{

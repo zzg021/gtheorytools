@@ -384,4 +384,14 @@ test_that("a variance at the zero boundary is zero, with the fit of the other ef
   )
   expect_equal(eap$estimate, expected, tolerance = 1e-4)
   expect_true(is.na(eap$standard_error))
+
+  # G has the SE of the model without items; Phi contains the item variance.
+  g_of <- function(p) p / (p + pi^2 / 3 / 5)
+  results <- d_study_general(g_zero, "p", universe_sizes = c(i = Inf))$coefficient_results
+  expect_equal(
+    results$standard_error[results$quantity == "G"],
+    delta_method_se(g_of, dense_persons$estimates, dense_persons$vcov[1, 1, drop = FALSE]),
+    tolerance = 1e-3
+  )
+  expect_true(is.na(results$standard_error[results$quantity == "Phi"]))
 })

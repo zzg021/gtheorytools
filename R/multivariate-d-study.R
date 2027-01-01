@@ -122,13 +122,7 @@
     )
     return(result)
   }
-  estimate_vcov <- g_study_result$estimate_vcov
-  not_estimated <- is.na(estimate_vcov)
-  estimate_vcov[not_estimated] <- 0
-  result <- weights %*% estimate_vcov %*% t(weights)
-  uses_estimate <- weights != 0
-  result[(uses_estimate %*% not_estimated %*% t(uses_estimate)) > 0] <- NA_real_
-  return(result)
+  return(.linear_combination_vcov(weights, g_study_result$estimate_vcov))
 }
 
 # The table of tau, delta, Delta, G, and Phi from mean-score components, a

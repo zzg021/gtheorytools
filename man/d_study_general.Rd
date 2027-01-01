@@ -46,8 +46,8 @@ the D study (see Multivariate D studies).}
 
 \item{cut_score}{Optional numeric vector of cut scores for
 \eqn{\Phi(\lambda)}, in score units. Use a univariate G study of
-observed scores fitted by REML or ANOVA, or supply \code{grand_mean}
-in \code{\link[=g_study_from_summary]{g_study_from_summary()}}.}
+observed scores fitted by REML or ANOVA without \code{jackknife}, or supply
+\code{grand_mean} in \code{\link[=g_study_from_summary]{g_study_from_summary()}}.}
 }
 \value{
 An object of class \code{d_study_general}, a list with the following
@@ -59,6 +59,8 @@ standard errors for \code{tau}, \code{delta}, \code{Delta}, \code{G}, and \code{
 G study with \code{method = "bayes"}, this table and the tables of
 components give posterior medians, posterior standard deviations, and
 the bounds of the credible intervals, \code{lower} and \code{upper}.}
+\item{\code{coefficient_jackknife}}{From a G study with \code{jackknife}, G and
+Phi with each level of its facet deleted.}
 \item{\code{coefficient_draws}, \code{level}}{From a G study with
 \code{method = "bayes"}, the matrix of posterior draws of \code{tau}, \code{delta},
 \code{Delta}, \code{G}, and \code{Phi}, and of \code{EAP} where it is defined, and the level
@@ -89,8 +91,8 @@ to the D-study design.}
 mean-score component estimates as one-row matrices.}
 \item{\code{d_variance_component_vcov}, \code{single_obs_vcov},
 \code{d_mean_vcov}}{Covariance matrices for the corresponding component
-estimates. \code{single_obs_vcov} and \code{d_mean_vcov} are \code{NULL} when
-\code{se_available} is \code{FALSE}.}
+estimates, with \code{NA} for the components that use a G-study component
+without a standard error.}
 \item{\code{coefficient_gradients}, \code{error_gradients}}{Matrices
 with the derivatives of G and Phi, and of \code{delta} and \code{Delta}, with
 respect to the single-observation components.}
@@ -99,8 +101,9 @@ respect to the single-observation components.}
 \code{universe_sizes}, \code{d_sizes}, \code{facet_status}, and
 \code{facet_labels}. \code{d_sizes} is \code{NULL} for the G-study pattern of
 unbalanced data.}
-\item{\code{se_available}}{Whether the G-study covariance matrix can
-be used to calculate standard errors.}
+\item{\code{se_available}}{Whether every G-study component has a
+standard error. Where one has none, such as a component estimated at
+zero, the standard errors of the quantities that use it are \code{NA}.}
 \item{\code{family}}{The family of the G study.}
 \item{\code{scores}, \code{observed_design}, \code{g_parents},
 \code{d_parents}}{The observed scores and their facet columns, and the
@@ -166,7 +169,9 @@ Computes D-study variance components, error variances, and the
 generalizability (G) and dependability (Phi) coefficients for one object
 of measurement and one set of facet sample sizes. Standard errors use the
 G-study covariance matrix and the delta method. From a G study with
-\code{method = "bayes"}, the D study is computed for each posterior draw.
+\code{method = "bayes"}, the D study is computed for each posterior draw, and
+with \code{jackknife}, G and Phi are computed with each level of its facet
+deleted.
 }
 \details{
 A facet is random when N' is infinite, finite when \verb{n' < N' < Inf}, and

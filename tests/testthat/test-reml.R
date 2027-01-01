@@ -202,8 +202,9 @@ test_that("REML estimates and SEs, and the ANOVA estimates, equal lm()'s balance
   }
 })
 
-test_that("A component at the zero boundary has an NA SE, and so do the D-study coefficients", {
-  # Only p and the residual have variance above zero.
+test_that("A component at the zero boundary has an NA SE, and so do the D-study quantities that use it", {
+  # Only p and the residual have variance above zero; r, pi, and pr are at the
+  # boundary, so every error variance uses one of them.
   set.seed(1)
   dat <- expand.grid(p = 1:20, i = 1:4, r = 1:3)
   dat$score <- rnorm(20)[dat$p] + rnorm(nrow(dat), mean = 0, sd = 0.2)
@@ -220,7 +221,22 @@ test_that("A component at the zero boundary has an NA SE, and so do the D-study 
   )
 
   d <- d_study_general(g, "p", universe_sizes = c(i = Inf, r = Inf), d_sizes = c(i = 4, r = 3))
-  expect_true(all(is.na(d$coefficient_results$standard_error)))
+  expect_identical(is.na(d$coefficient_results$standard_error), c(FALSE, TRUE, TRUE, TRUE, TRUE))
+  expect_equal(d$coefficient_results$standard_error[1], g$variance_component_se[["p"]])
+
+  # With i fixed in the D study, tau contains sigma^2(pi) / n'.
+  d_fixed <- d_study_general(g, "p", universe_sizes = c(i = 4, r = Inf), d_sizes = c(i = 4, r = 3))
+  expect_true(is.na(d_fixed$coefficient_results$standard_error[1]))
+
+  # In p x (r:i), r:i is the sum of r, at the boundary, and ir.
+  d_nested <- d_study_general(
+    g, "p", universe_sizes = c(i = Inf, r = Inf), d_sizes = c(i = 4, r = 3), d_design = "p x (r:i)"
+  )
+  single_obs <- d_nested$single_obs_results
+  expect_identical(
+    setNames(is.na(single_obs$standard_error), single_obs$source_effects),
+    c("p" = FALSE, "i" = FALSE, "r + i x r" = TRUE, "p x i" = TRUE, "p x r + p x i x r" = TRUE)
+  )
 
   comparison <- compare_d_studies_general(
     g, "p", c(i = Inf, r = Inf), list(i = c(4, 8), r = 3)
@@ -228,4 +244,46 @@ test_that("A component at the zero boundary has an NA SE, and so do the D-study 
   expect_false(any(comparison$scenarios$se_available))
   expect_true(all(is.finite(comparison$scenarios$Phi)))
   expect_equal(nrow(find_d_designs(comparison, "Phi", 0)$designs), 2L)
+})
+
+test_that("With the item variance at zero, G has the SEs of the one-way model", {
+  # MS(i) is below MS(pi), so REML puts i at zero and p and the residual have
+  # the estimates of the one-way ANOVA with items within persons. At the
+  # sizes of the G study G = 1 - MS(w) / MS(p).
+  set.seed(4)
+  n_p <- 40
+  n_i <- 6
+  dat <- expand.grid(p = 1:n_p, i = 1:n_i)
+  dat$score <- rnorm(n_p)[dat$p] + rnorm(nrow(dat))
+  dat$score <- dat$score - 0.9 * ave(dat$score, dat$i)
+  expect_warning(g <- g_study_general(dat, design = "p x i"), "zero boundary: i[.]")
+  expect_identical(is.na(g$variance_component_se), c(p = FALSE, i = TRUE, pi = FALSE))
+
+  table <- anova(lm(score ~ factor(p), data = dat))
+  ms <- table[["Mean Sq"]]
+  df <- table[["Df"]]
+  ms_vcov <- diag(2 * ms^2 / df)
+  quantities <- function(ms) {
+    p <- (ms[1] - ms[2]) / n_i
+    g_of <- function(n) p / (p + ms[2] / n)
+    return(c(p, ms[2] / n_i, g_of(n_i), g_of(12), g_of(12) - g_of(n_i)))
+  }
+  expected <- quantities(ms)
+  expected_se <- delta_method_se(quantities, ms, ms_vcov)
+  expect_equal(expected_se[3], ms[2] / ms[1] * sqrt(2 / df[1] + 2 / df[2]), tolerance = 1e-6)
+
+  d <- d_study_general(g, "p", universe_sizes = c(i = Inf), d_sizes = c(i = n_i))
+  results <- d$coefficient_results
+  expect_equal(results$quantity, c("tau", "delta", "Delta", "G", "Phi"))
+  expect_equal(results$estimate[c(1, 2, 4)], expected[1:3], tolerance = 1e-4)
+  expect_equal(results$standard_error[c(1, 2, 4)], expected_se[1:3], tolerance = 1e-3)
+  expect_true(all(is.na(results$standard_error[c(3, 5)])))
+
+  comparison <- compare_d_studies_general(
+    g, "p", c(i = Inf), list(i = c(n_i, 12)), reference = 1, cut_score = 0
+  )$scenarios
+  expect_equal(comparison$se_G, expected_se[3:4], tolerance = 1e-3)
+  expect_equal(comparison$diff_G[2], expected[5], tolerance = 1e-4)
+  expect_equal(comparison$se_diff_G[2], expected_se[5], tolerance = 1e-3)
+  expect_true(all(is.na(comparison[2, c("se_Phi", "se_diff_Phi", "se_Phi_lambda")])))
 })

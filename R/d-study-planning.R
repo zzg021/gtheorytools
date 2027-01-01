@@ -226,7 +226,8 @@
 # `row` less row `reference_row` of the comparison: G, Phi, or, with
 # `error_sd`, the SD of delta or Delta. The standard error is that of the
 # delta method, from the derivatives of each row in the G-study estimates;
-# from posterior draws, the difference is taken in each draw.
+# from posterior draws, the difference is taken in each draw, and from the
+# jackknife, the difference in G or Phi is taken with each level deleted.
 .comparison_difference <- function(comparison, row, reference_row, quantity, error_sd) {
   result <- c(estimate = NA_real_, standard_error = NA_real_, lower = NA_real_,
               upper = NA_real_)
@@ -259,9 +260,15 @@
   if (any(!is.finite(gradients))) {
     return(result)
   }
-  variance <- .combination_vcov(
-    comparison$vcov_source, gradients[1, , drop = FALSE] - gradients[2, , drop = FALSE]
-  )
+  gradient <- gradients[1, , drop = FALSE] - gradients[2, , drop = FALSE]
+  if (!is.null(comparison$coefficient_jackknife) && !error_sd) {
+    deleted <- comparison$coefficient_jackknife[pair]
+    difference <- cbind(deleted[[1]][, quantity] - deleted[[2]][, quantity])
+    variance <- .jackknife_vcov(comparison$vcov_source$jackknife, difference, gradient)
+    result[["standard_error"]] <- sqrt(variance[1, 1])
+    return(result)
+  }
+  variance <- .combination_vcov(comparison$vcov_source, gradient)
   result[["standard_error"]] <- .standard_errors(
     variance[1, 1], paste("the difference in", label)
   )
@@ -365,8 +372,9 @@
 #' delta method gives
 #' \deqn{SE = \sqrt{(\mathbf g_1 - \mathbf g_0)^\top V
 #'   (\mathbf g_1 - \mathbf g_0)}.}{SE = sqrt((g1 - g0)' V (g1 - g0)).}
-#' From a G study with `method = "bayes"`, the difference is computed for each
-#' posterior draw.
+#' From a G study with `jackknife`, the difference in G or Phi is computed with
+#' each level of its facet deleted, and from a G study with
+#' `method = "bayes"`, it is computed for each posterior draw.
 #'
 #' @section Multivariate G studies:
 #' For a G study with `variables`, each row is the D study of the composite
@@ -385,9 +393,10 @@
 #'   \item{\code{scenarios}}{A data frame with one row per D study. Columns
 #'     contain the row number (`scenario`), facet sample sizes, estimates of
 #'     `tau`, `delta`, `Delta`, `G`, and `Phi`, and of `EAP` where it is
-#'     defined, their `se_` columns,
-#'     `se_available`, and `status` (`"ok"`, `"warning"`, or `"error"`) with
-#'     the `warning` and `error` messages. See [d_study_general()] for the
+#'     defined, their `se_` columns, `se_available`, which is `TRUE` when
+#'     all of them are finite, and `status` (`"ok"`, `"warning"`, or
+#'     `"error"`) with the `warning` and `error` messages. See
+#'     [d_study_general()] for the
 #'     definitions of the variances and coefficients. With variables, the
 #'     estimates are those of the composite, and a facet nested within the
 #'     variables has a size column for each variable, such as `i_a` and
@@ -405,6 +414,9 @@
 #'   \item{\code{variable_scenarios}}{With variables, a data frame with one
 #'     row for each D study and variable: `scenario`, `variable`, and the
 #'     same estimates and other columns for that variable.}
+#'   \item{\code{coefficient_jackknife}}{From a G study with `jackknife`, a
+#'     list with the matrix of G and Phi of each D study with each level of the
+#'     facet deleted.}
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
 #'     `method = "bayes"`, a list with the matrix of posterior draws of `tau`,
 #'     `delta`, `Delta`, `G`, `Phi`, and, where it is defined, `EAP` of each
@@ -558,19 +570,15 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
     # covariance matrix gives the standard errors of differences.
     to_estimates <- prepared$component_weights
     g_effects <- colnames(to_estimates)
-    estimate_vcov <- matrix(
-      NA_real_, length(g_effects), length(g_effects), dimnames = list(g_effects, g_effects)
-    )
-    if (prepared$se_available) {
-      estimate_vcov <- g_study_result$variance_component_vcov[g_effects, g_effects, drop = FALSE]
-    }
     vcov_source <- list(
-      estimates = g_study_result$variance_component, estimate_vcov = estimate_vcov
+      estimates = g_study_result$variance_component,
+      estimate_vcov = g_study_result$variance_component_vcov[g_effects, g_effects, drop = FALSE]
     )
   }
   # A shared covariance matrix alone does not identify a G study. Posterior
   # differences also require the same draws in the same order.
   vcov_source$draws <- g_study_result$variance_component_draws
+  vcov_source$jackknife <- g_study_result$jackknife
   vcov_source$method <- g_study_result$method
   vcov_source$sample_sizes <- g_study_result$sample_sizes
   vcov_source$grand_mean <- g_study_result$grand_mean
@@ -618,6 +626,10 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
   scenarios$warning <- rep("", n_candidates)
   scenarios$error <- rep("", n_candidates)
 
+  coefficient_jackknife <- NULL
+  if (!is.null(g_study_result$jackknife)) {
+    coefficient_jackknife <- vector("list", n_candidates)
+  }
   variable_results <- vector("list", n_candidates)
   gradient <- matrix(NA_real_, n_candidates, length(g_effects), dimnames = list(NULL, g_effects))
   gradients <- list(G = gradient, Phi = gradient, delta = gradient, Delta = gradient)
@@ -643,6 +655,9 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
     }
     estimates <- result[[results_table]]
     variable_results[i] <- list(result$variable_results)
+    if (!is.null(coefficient_jackknife)) {
+      coefficient_jackknife[[i]] <- result$coefficient_jackknife
+    }
     # The derivatives of each quantity in the G-study estimates, a row for
     # each D study.
     row_gradients <- rbind(result$coefficient_gradients, result$error_gradients)
@@ -683,6 +698,7 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
     family = g_study_result$family,
     eap_note = eap_note,
     coefficient_draws = coefficient_draws,
+    coefficient_jackknife = coefficient_jackknife,
     level = g_study_result$bayes_settings$level,
     gradients = gradients,
     vcov_source = vcov_source,
@@ -1353,6 +1369,12 @@ combine_d_studies <- function(..., reference = NULL) {
   if (!is.null(first$coefficient_draws)) {
     coefficient_draws <- do.call(c, lapply(comparisons, function(x) x$coefficient_draws))
   }
+  coefficient_jackknife <- NULL
+  if (!is.null(first$coefficient_jackknife)) {
+    coefficient_jackknife <- do.call(
+      c, lapply(comparisons, function(x) x$coefficient_jackknife)
+    )
+  }
   result <- first
   fields <- c("d_design", "d_nesting", "object_of_measurement", "universe_sizes", "weights",
               "cost", "eap_note")
@@ -1372,6 +1394,7 @@ combine_d_studies <- function(..., reference = NULL) {
   )
   result$gradients <- gradients
   result$coefficient_draws <- coefficient_draws
+  result$coefficient_jackknife <- coefficient_jackknife
   result$cut_score <- unname(cut_scores)
   if (!is.null(first$variable_scenarios)) {
     offsets <- cumsum(n_rows) - n_rows

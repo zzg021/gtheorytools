@@ -386,6 +386,9 @@
 #'   scores of 0 and 1 and the logit model with normal random effects (see
 #'   Dichotomous scores), or `"ordinal"` for scores in ordered categories and
 #'   the cumulative logit model (see Ordinal scores).
+#' @param jackknife Optional symbol of the facet whose levels are deleted one
+#'   at a time for jackknife standard errors, such as `"p"` for persons (see
+#'   Jackknife standard errors).
 #'
 #' @details
 #' In `design`, `A:B` nests every facet of A within every facet of B, and a
@@ -442,6 +445,23 @@
 #' below zero has an `NA` standard error. For balanced data with every
 #' estimate above zero, REML gives the same estimates, with standard errors
 #' larger by a factor of up to sqrt((df + 2) / df).
+#'
+#' @section Jackknife standard errors:
+#' The standard errors of `method = "reml"` and `method = "anova"` assume
+#' normal effects. They are too small for scores that are far from normal,
+#' such as accuracy scored 0 or 1 when most responses are correct. With
+#' `jackknife = "p"`, each person is deleted in turn and the variance
+#' components, G, Phi, and the differences in G and Phi between D studies are
+#' estimated again. With n persons, the variance of an estimate over persons
+#' is \eqn{(n - 1)^2 / n} times the variance of these n estimates (Brennan,
+#' 2001, Sec. 6.1.2). The normal-theory variances of the mean squares of the
+#' effects without persons add the sampling of the other facets. The
+#' estimates are those of `method`.
+#'
+#' The data must be balanced, and the deleted facet must be random and not
+#' nested within another. With `method = "reml"`, every component must be
+#' above zero; `method = "anova"` also gives the standard errors when a
+#' component is estimated at zero.
 #'
 #' @section Bayesian estimates:
 #' With `method = "bayes"`, [brms::brm()] (Bürkner, 2017) fits the model of
@@ -638,6 +658,11 @@
 #'   \item{\code{variance_component_draws}}{With `method = "bayes"`, the
 #'     matrix of posterior draws of the fitted components, one column per
 #'     effect.}
+#'   \item{\code{jackknife}}{With `jackknife`, a list with the deleted
+#'     \code{facet}, the components with each of its levels deleted
+#'     (\code{estimates}, a row for each level), and the part of their
+#'     covariance matrix from the sampling of the other facets
+#'     (\code{facet_vcov}).}
 #'   \item{\code{bayes_settings}}{With `method = "bayes"`, the priors, the
 #'     level of the credible intervals, the effects with fewer than 5 levels
 #'     (\code{few_levels}), and whether each effect has
@@ -840,7 +865,8 @@
 g_study_general <- function(data, design, facets = NULL, score_column = "score",
                             fixed = NULL, method = c("reml", "anova", "ml", "bayes"),
                             bayes_options = NULL, variables = NULL,
-                            family = c("gaussian", "binomial", "ordinal")) {
+                            family = c("gaussian", "binomial", "ordinal"),
+                            jackknife = NULL) {
   method <- match.arg(method)
   family <- match.arg(family)
   if (family == "gaussian" && method == "ml") {
@@ -853,6 +879,9 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     )
   }
   if (!is.null(variables)) {
+    if (!is.null(jackknife)) {
+      stop("With variables, omit jackknife.", call. = FALSE)
+    }
     result <- .fit_multivariate_g_study(
       data, design, facets, score_column, fixed, method, variables, bayes_options
     )
@@ -860,13 +889,14 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
   }
   return(.fit_g_study(
     data, design, facets, score_column, fixed, method,
-    family = family, bayes_options = bayes_options
+    family = family, bayes_options = bayes_options, jackknife = jackknife
   ))
 }
 
 # The G study of g_study_general(). g_study() also gives `model_names`.
 .fit_g_study <- function(data, design, facets, score_column, fixed, method,
-                         model_names = NULL, family = "gaussian", bayes_options = NULL) {
+                         model_names = NULL, family = "gaussian", bayes_options = NULL,
+                         jackknife = NULL) {
   bayes_options <- .resolve_bayes_options(bayes_options, method)
   design <- .build_g_study_design(design, facets, score_column, model_names)
   fixed_facets <- .resolve_fixed_facets(fixed, design)
@@ -887,6 +917,9 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
   rownames(observed_design) <- NULL
   sample_sizes <- .g_study_sample_sizes(observed_design, design$parents)
   balanced <- .is_balanced(observed_design, sample_sizes)
+  if (!is.null(jackknife)) {
+    .check_jackknife(jackknife, design, fixed_facets, sample_sizes, balanced, method, family)
+  }
   effect_names <- c(design$random_effects, design$residual_effect)
   effect_labels <- vapply(
     effect_names,
@@ -997,6 +1030,16 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     measures <- .facet_measures(fit, design, fixed_facets)
   }
 
+  if (!is.null(jackknife)) {
+    jackknife <- .jackknife_components(
+      observed, effect_names, jackknife, components$vc, method
+    )
+    components$vcov <- .jackknife_vcov(
+      jackknife, jackknife$estimates, diag(length(fitted_effects))
+    )
+    components$se <- sqrt(diag(components$vcov))
+  }
+
   reported <- components
   reported_draws <- draws
   if (length(fixed_facets) > 0) {
@@ -1062,6 +1105,7 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     measures = measures,
     parameter_vcov = components$parameter_vcov,
     variance_component_draws = draws,
+    jackknife = jackknife,
     fixed_part_draws = fixed_part_draws,
     bayes_settings = bayes_settings
   )
@@ -1154,6 +1198,9 @@ print.g_study_general <- function(x, ..., digits = 7) {
 # or a note when an ANOVA estimate of a random effect, one not in
 # `fixed_effects`, is below zero.
 .print_estimation_notes <- function(x, fixed_effects) {
+  if (!is.null(x$jackknife)) {
+    cat("Standard errors: jackknife over ", x$facet_columns[[x$jackknife$facet]], "\n", sep = "")
+  }
   if (x$method == "bayes") {
     .print_posterior_note(x$bayes_settings$level)
     .print_few_levels(x$bayes_settings$few_levels)

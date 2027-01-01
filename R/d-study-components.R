@@ -120,15 +120,27 @@
   return(list(absolute = absolute, relative = relative))
 }
 
+# The covariance matrix W V W' of linear combinations of estimates, with the
+# coefficients of one combination in each row of W, `weights`. An estimate
+# without a standard error, such as a variance component at zero, has NA in V,
+# `vcov`. A combination that uses it is NA, and the others keep their
+# covariances.
+.linear_combination_vcov <- function(weights, vcov) {
+  not_estimated <- is.na(vcov)
+  vcov[not_estimated] <- 0
+  result <- weights %*% vcov %*% t(weights)
+  uses_estimate <- weights != 0
+  result[(uses_estimate %*% not_estimated %*% t(uses_estimate)) > 0] <- NA_real_
+  return(result)
+}
+
 .d_mean_vcov <- function(single_obs, single_obs_vcov, multiplier) {
   component_names <- colnames(single_obs)
   weights <- diag(multiplier[component_names], nrow = length(component_names))
   dimnames(weights) <- list(component_names, component_names)
-
-  result <- weights %*%
-    single_obs_vcov[component_names, component_names, drop = FALSE] %*%
-    weights
-  return(result)
+  return(.linear_combination_vcov(
+    weights, single_obs_vcov[component_names, component_names, drop = FALSE]
+  ))
 }
 
 # Standard errors from estimated sampling variances. With unbalanced ANOVA
@@ -150,16 +162,12 @@
 }
 
 # A table of D-study components from their estimates, a one-row matrix, and
-# their covariance matrix, which is NULL when standard errors are unavailable.
-# Each effect has its label and the labels of the G-study components summed
-# into it.
+# their covariance matrix. Each effect has its label and the labels of the
+# G-study components summed into it.
 .component_table <- function(estimates, vcov, estimate_column, effect_labels,
                              source_effects) {
   effects <- colnames(estimates)
-  standard_error <- rep(NA_real_, length(effects))
-  if (!is.null(vcov)) {
-    standard_error <- .standard_errors(diag(vcov)[effects], effect_labels[effects])
-  }
+  standard_error <- .standard_errors(diag(vcov)[effects], effect_labels[effects])
 
   result <- data.frame(
     effect = effects,
@@ -235,13 +243,10 @@
 # covariance matrix of the mean-score components.
 .g_coefficient <- function(coefficients, d_mean_vcov) {
   component_names <- colnames(coefficients$weights)
-  standard_error <- rep(NA_real_, 5)
-
-  if (!is.null(d_mean_vcov)) {
-    d_mean_vcov <- d_mean_vcov[component_names, component_names, drop = FALSE]
-    se_weight <- coefficients$weights
-    standard_error <- .standard_errors(diag(se_weight %*% d_mean_vcov %*% t(se_weight)))
-  }
+  vcov <- .linear_combination_vcov(
+    coefficients$weights, d_mean_vcov[component_names, component_names, drop = FALSE]
+  )
+  standard_error <- .standard_errors(diag(vcov))
 
   return(data.frame(
     quantity = names(coefficients$estimate),
@@ -407,13 +412,10 @@
     if (tolerance > 0) {
       result$error_tolerance[k] <- sqrt(Delta / tolerance)
     }
-    if (is.null(variance_component_vcov)) {
-      next
-    }
     gradient <- (Delta * tolerance_weights - tolerance * Delta_weights) / total^2
     mean_derivative <- 2 * (grand_mean - cut_score[k]) * Delta / total^2
-    variance <- drop(gradient %*% variance_component_vcov %*% gradient) +
-      mean_derivative^2 * mean_variance
+    component_variance <- .linear_combination_vcov(rbind(gradient), variance_component_vcov)
+    variance <- component_variance[1, 1] + mean_derivative^2 * mean_variance
     result$se_Phi_lambda[k] <- .standard_errors(
       variance, paste0("Phi(lambda) at lambda = ", cut_score[k])
     )

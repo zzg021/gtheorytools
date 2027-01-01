@@ -280,9 +280,9 @@
 
   d_variance_component <- as.numeric(weights %*% variance_component)
   names(d_variance_component) <- d_effects
-  d_variance_component_vcov <- weights %*%
-    variance_component_vcov[g_effects, g_effects, drop = FALSE] %*%
-    t(weights)
+  d_variance_component_vcov <- .linear_combination_vcov(
+    weights, variance_component_vcov[g_effects, g_effects, drop = FALSE]
+  )
 
   component_mapping <- data.frame(
     effect = d_effects,

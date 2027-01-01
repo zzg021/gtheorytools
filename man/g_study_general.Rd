@@ -13,7 +13,8 @@ g_study_general(
   method = c("reml", "anova", "ml", "bayes"),
   bayes_options = NULL,
   variables = NULL,
-  family = c("gaussian", "binomial", "ordinal")
+  family = c("gaussian", "binomial", "ordinal"),
+  jackknife = NULL
 )
 }
 \arguments{
@@ -53,6 +54,10 @@ studies).}
 scores of 0 and 1 and the logit model with normal random effects (see
 Dichotomous scores), or \code{"ordinal"} for scores in ordered categories and
 the cumulative logit model (see Ordinal scores).}
+
+\item{jackknife}{Optional symbol of the facet whose levels are deleted one
+at a time for jackknife standard errors, such as \code{"p"} for persons (see
+Jackknife standard errors).}
 }
 \value{
 An object of class \code{g_study_general}, a list with the following
@@ -78,6 +83,11 @@ expected mean square of alpha.}
 \item{\code{variance_component_draws}}{With \code{method = "bayes"}, the
 matrix of posterior draws of the fitted components, one column per
 effect.}
+\item{\code{jackknife}}{With \code{jackknife}, a list with the deleted
+\code{facet}, the components with each of its levels deleted
+(\code{estimates}, a row for each level), and the part of their
+covariance matrix from the sampling of the other facets
+(\code{facet_vcov}).}
 \item{\code{bayes_settings}}{With \code{method = "bayes"}, the priors, the
 level of the credible intervals, the effects with fewer than 5 levels
 (\code{few_levels}), and whether each effect has
@@ -228,6 +238,25 @@ df + 2, as in GENOVA. A component whose estimated sampling variance is
 below zero has an \code{NA} standard error. For balanced data with every
 estimate above zero, REML gives the same estimates, with standard errors
 larger by a factor of up to sqrt((df + 2) / df).
+}
+
+\section{Jackknife standard errors}{
+
+The standard errors of \code{method = "reml"} and \code{method = "anova"} assume
+normal effects. They are too small for scores that are far from normal,
+such as accuracy scored 0 or 1 when most responses are correct. With
+\code{jackknife = "p"}, each person is deleted in turn and the variance
+components, G, Phi, and the differences in G and Phi between D studies are
+estimated again. With n persons, the variance of an estimate over persons
+is \eqn{(n - 1)^2 / n} times the variance of these n estimates (Brennan,
+2001, Sec. 6.1.2). The normal-theory variances of the mean squares of the
+effects without persons add the sampling of the other facets. The
+estimates are those of \code{method}.
+
+The data must be balanced, and the deleted facet must be random and not
+nested within another. With \code{method = "reml"}, every component must be
+above zero; \code{method = "anova"} also gives the standard errors when a
+component is estimated at zero.
 }
 
 \section{Bayesian estimates}{

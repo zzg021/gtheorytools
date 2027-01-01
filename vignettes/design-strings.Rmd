@@ -503,6 +503,21 @@ comparison_prt$scenarios[, c(
 )]
 ```
 
+For scores of 0 and 1, `jackknife = "p"` gives standard errors from
+estimates that leave out each person in turn. Here 10 persons answered 12
+items:
+
+```{r jackknife}
+g_items <- g_study_general(brennan_p_x_i, design = "p x i", jackknife = "p")
+d_items <- d_study_general(
+  g_items,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf),
+  d_sizes = c(i = 12)
+)
+d_items$coefficient_results
+```
+
 ## Reference
 
 Brennan, R. L. (2001). *Generalizability theory*. Springer.
