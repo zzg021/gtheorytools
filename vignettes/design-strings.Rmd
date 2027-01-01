@@ -118,6 +118,37 @@ d_pio_nested <- d_study_general(
 d_pio_nested$d_mean_results
 ```
 
+`combine_d_studies()` joins comparisons that differ in the D-study design
+or in the universe sizes, so that the designs can be compared with each
+other. Here each nested design is compared with the crossed design of the
+same sizes.
+
+```{r combine-pio}
+sizes_pio <- list(i = c(4, 8), o = 2)
+crossed_pio <- compare_d_studies_general(
+  g_pio,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf, o = Inf),
+  d_sizes = sizes_pio
+)
+nested_pio <- compare_d_studies_general(
+  g_pio,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf, o = Inf),
+  d_sizes = sizes_pio,
+  d_design = "p x (i:o)"
+)
+combine_d_studies(
+  crossed = crossed_pio,
+  nested = nested_pio,
+  reference = c(1, 2, 1, 2)
+)
+```
+
+With four items, different items on each occasion raise $G$ by .058, with
+a standard error of .031. Both designs use the same estimated variance
+components, and the SE accounts for their shared uncertainty.
+
 ## How large is the universe?
 
 ### Sample sizes and universe sizes
@@ -391,6 +422,64 @@ data.frame(
   reml = g_pih_reml$variance_components$variance_estimate
 )
 ```
+
+## Published mean squares and planned G studies
+
+`g_study_from_summary()` makes a G study from the mean squares of a
+balanced design, or from its variance components, and the sample sizes.
+The mean squares of the rating data are those of Brennan's Table F.2.
+
+```{r summary-prt}
+g_prt_summary <- g_study_from_summary(
+  "p x (r:t)",
+  sample_sizes = c(p = 10, t = 3, r = 4),
+  mean_squares = c(
+    p = 10.2963, t = 24.1000, "r:t" = 8.8556, pt = 4.6185, "pr:t" = 2.3802
+  )
+)
+g_prt_summary$variance_components
+```
+
+The result is used as any G study, and its D studies have standard errors.
+
+```{r d-summary-prt}
+d_study_general(
+  g_prt_summary,
+  object_of_measurement = "p",
+  universe_sizes = c(r = Inf, t = Inf),
+  d_sizes = c(r = 4, t = 3)
+)$coefficient_results
+```
+
+With 10 persons, the estimated standard error of $G$ is .24.
+`plan_g_study()` takes assumed values of the variance components and the
+sample sizes of a planned G study, and gives the standard errors that its
+estimates would have. Here the assumed values are the estimates above, and
+the planned study has 25, 50, 100, or 200 persons.
+
+```{r plan-prt}
+se_of_g <- function(n_persons) {
+  planned <- plan_g_study(
+    "p x (r:t)",
+    sample_sizes = c(p = n_persons, t = 3, r = 4),
+    variance_components = g_prt_summary$variance_component
+  )
+  d_planned <- d_study_general(
+    planned,
+    object_of_measurement = "p",
+    universe_sizes = c(r = Inf, t = Inf),
+    d_sizes = c(r = 4, t = 3)
+  )
+  results <- d_planned$coefficient_results
+  return(results$standard_error[results$quantity == "G"])
+}
+persons <- c(25, 50, 100, 200)
+data.frame(persons, se_G = vapply(persons, se_of_g, numeric(1)))
+```
+
+With 100 persons, three tasks and four raters per task, the predicted SE
+of $G$ is .08. This delta-method approximation depends on the assumed
+components and can be inaccurate in small samples.
 
 ## Standard errors
 

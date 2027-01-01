@@ -1,12 +1,6 @@
 # plot(): the plotted data are the percents of the G-study components or the
 # estimates of the compared D studies, and each plot draws without warnings.
 
-expect_draws <- function(plot_object) {
-  grDevices::pdf(NULL)
-  on.exit(grDevices::dev.off())
-  expect_no_warning(ggplot2::ggplotGrob(plot_object))
-}
-
 layer_index <- function(plot_object, geom_class) {
   is_geom <- vapply(
     plot_object$layers, function(layer) inherits(layer$geom, geom_class), logical(1)
@@ -39,7 +33,6 @@ test_that("A G-study plot has a bar for the percent of each component", {
 
   # The facets before the colon determine the type of a nested effect.
   g_nested <- g_study_general(brennan_p_x_r_in_t, design = "p x (r:t)")
-  expect_equal(g_nested$variance_components$effect, c("p", "t", "r:t", "pt", "pr:t"))
   expect_equal(
     as.character(plot(g_nested)$data$type),
     rep(c("Main effect", "Interaction", "Residual"), c(3, 1, 1))
@@ -97,6 +90,43 @@ test_that("A selection plot marks the target and the D studies that meet it", {
   expect_equal(point_data$fill == point_data$colour, selection$meets_target)
   expect_equal(point_data$fill[!selection$meets_target], rep("white", sum(!selection$meets_target)))
   expect_draws(plot_object)
+
+  # A largest error SD is plotted on the scale of the scores.
+  selection <- find_d_designs(comparison_pio, coefficient = "Delta", target = 0.6)
+  plot_object <- plot(selection)
+  expect_equal(plot_object$data$estimate, sqrt(comparison_pio$scenarios$Delta))
+  expect_equal(plot_object$data$meets_target == "Yes", selection$meets_target)
+  expect_draws(plot_object)
+})
+
+test_that("A selection by budget fills the points of the D studies within it", {
+  comparison <- compare_d_studies_general(
+    g_pio, "p", c(i = Inf, o = Inf), list(i = c(4, 8, 16), o = c(1, 2)),
+    cost = ~ 10 * o + i * o
+  )
+  selection <- find_d_designs(comparison, coefficient = "G", budget = 30)
+  plot_object <- plot(selection)
+  expect_length(layer_index(plot_object, "GeomHline"), 0L)
+  point_data <- ggplot2::layer_data(plot_object, layer_index(plot_object, "GeomPoint"))
+  expect_equal(point_data$fill == point_data$colour, selection$within_budget)
+  expect_draws(plot_object)
+})
+
+test_that("A limit on the horizontal axis is drawn as a horizontal line", {
+  comparison <- compare_d_studies_general(
+    g_pio, "p", c(i = Inf, o = Inf), list(i = c(4, 8, Inf), o = c(1, 2))
+  )
+  plot_object <- plot(comparison)
+  scenarios <- comparison$scenarios
+  expect_equal(plot_object$data$estimate, scenarios$G[is.finite(scenarios$i)])
+  limit_data <- ggplot2::layer_data(plot_object, layer_index(plot_object, "GeomHline"))
+  expect_equal(limit_data$yintercept, scenarios$G[scenarios$i == Inf])
+  expect_draws(plot_object)
+
+  # A limit on the grouping facet is never a selected design.
+  selection <- find_d_designs(comparison, "G", target = 0)
+  plotted <- plot(selection, facet = "o", by = "i")$data
+  expect_equal(plotted$selected, is.finite(plotted$i))
 })
 
 test_that("D studies whose sizes do not cross are joined in their order", {

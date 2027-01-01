@@ -131,8 +131,7 @@
   return(result)
 }
 
-.check_keyword_design <- function(score_column, p, f1, f2, design) {
-  .check_single_string(score_column, "score_column")
+.check_keyword_design <- function(p, f1, f2, design) {
   .check_single_string(p, "p")
   .check_single_string(f1, "f1")
   .check_single_string(design, "design")
@@ -350,7 +349,7 @@ g_study <- function(data, score_column = "score", p, f1, f2 = NULL, design,
                     fixed = NULL, method = c("reml", "anova", "bayes"),
                     bayes_options = NULL) {
   method <- match.arg(method)
-  .check_keyword_design(score_column, p, f1, f2, design)
+  .check_keyword_design(p, f1, f2, design)
   facet_columns <- c(P = p, F1 = f1, F2 = f2)
   fixed_facet <- .resolve_keyword_fixed(fixed, design, facet_columns)
   keyword_design <- .keyword_design(design)
@@ -547,7 +546,7 @@ print.g_study <- function(x, ..., digits = 7) {
     universe_sizes, "universe_sizes", fixed_sizes, g_study_result$facet_columns
   )
   universe_values <- .check_size_vector(
-    universe_sizes, "universe_sizes", facet_names, allow_inf = TRUE
+    universe_sizes, "universe_sizes", facet_names
   )[facet_names]
   design <- .resolve_keyword_d_design(
     g_study_result$g_design, d_design, d_nesting, g_study_result$n_facets
@@ -599,6 +598,12 @@ print.g_study <- function(x, ..., digits = 7) {
   facet_status <- .keyword_sizes(general$facet_status, facet_names)
   universe_sizes <- .keyword_sizes(general$universe_sizes, facet_names)
   d_sizes <- .keyword_sizes(general$d_sizes, facet_names)
+  equal_error_results <- general$equal_error_results
+  if (!is.null(equal_error_results)) {
+    equal_error_results$facet <- facet_names[
+      match(equal_error_results$facet, .keyword_symbols[facet_names])
+    ]
+  }
 
   result <- list(
     g_design = g_study_result$g_design,
@@ -617,6 +622,11 @@ print.g_study <- function(x, ..., digits = 7) {
     d_mean_vcov = .rename_effect_matrix(general$d_mean_vcov, d_map),
     d_mean_results = d_mean_results,
     coefficient_results = general$coefficient_results,
+    precision_results = general$precision_results,
+    equal_error_results = equal_error_results,
+    cut_score_results = general$cut_score_results,
+    grand_mean = general$grand_mean,
+    grand_mean_variance = general$grand_mean_variance,
     universe_sizes = universe_sizes,
     d_sizes = d_sizes,
     facet_status = facet_status,
@@ -656,7 +666,8 @@ print.g_study <- function(x, ..., digits = 7) {
 #'
 #' @details
 #' A facet is random when N' is infinite, finite when `n' < N' < Inf`, and
-#' fixed in the D study when `n' = N'`.
+#' fixed when `n' = N'` is finite. See [d_study_general()] for the formulas
+#' for error SDs, ratios, cut scores, and limits.
 #'
 #' @returns An object of class `d_study`, a list with the following elements:
 #' \describe{
@@ -668,6 +679,17 @@ print.g_study <- function(x, ..., digits = 7) {
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
 #'     `method = "bayes"`, the matrix of posterior draws of `tau`, `delta`,
 #'     `Delta`, `G`, and `Phi`, and the level of the credible intervals.}
+#'   \item{\code{precision_results}}{A data frame with estimates and standard
+#'     errors of the error SDs, the signal-noise ratios, and the
+#'     error-tolerance ratios.}
+#'   \item{\code{equal_error_results}}{With `d_sizes`, a data frame with the
+#'     n' of each facet with an infinite universe at which the error variance
+#'     that decreases with it equals the rest, for `delta` and `Delta`, with
+#'     standard errors.}
+#'   \item{\code{cut_score_results}, \code{grand_mean},
+#'     \code{grand_mean_variance}}{With `cut_score`, a data frame with
+#'     \eqn{E/T(\lambda)} and \eqn{\Phi(\lambda)} for each cut score, the
+#'     grand mean of the G-study scores, and its error variance.}
 #'   \item{\code{single_obs_results}}{A data frame of single-observation
 #'     variance components and standard errors.}
 #'   \item{\code{d_mean_results}}{A data frame of mean-score variance
@@ -737,7 +759,7 @@ print.g_study <- function(x, ..., digits = 7) {
 #'
 #' @export
 d_study <- function(g_study_result, universe_sizes, d_sizes = NULL,
-                    d_design = NULL, d_nesting = NULL) {
+                    d_design = NULL, d_nesting = NULL, cut_score = NULL) {
   prepared <- .prepare_keyword_d_study(g_study_result, universe_sizes, d_design, d_nesting)
   design <- prepared$design
   if (!is.null(d_sizes)) {
@@ -761,7 +783,8 @@ d_study <- function(g_study_result, universe_sizes, d_sizes = NULL,
     object_of_measurement = "p",
     universe_sizes = .symbol_sizes(prepared$universe_sizes),
     d_sizes = .symbol_sizes(d_sizes),
-    d_design = design$string
+    d_design = design$string,
+    cut_score = cut_score
   )
   return(.keyword_d_study_result(general, prepared, g_study_result))
 }
@@ -785,40 +808,26 @@ print.d_study <- function(x, ..., digits = 7) {
 #' with one D-study design and one set of universe sizes.
 #'
 #' @inheritParams d_study
+#' @inheritParams compare_d_studies_general
 #' @param d_sizes D-study sample sizes: a named list of numeric vectors for
 #'   all combinations (F1 varies fastest), a data frame with one combination
-#'   per row, or a named numeric vector for one D study.
-#' @param reference The number of the D study, its row in `scenarios`, with
-#'   which the others are compared. The result then has the difference in G
-#'   and in Phi of each D study from this one, with standard errors that
-#'   account for the variance components the D studies share (see
-#'   [compare_d_studies_general()]).
+#'   per row, or a named numeric vector for one D study. A size of `Inf` gives
+#'   the limit as the conditions of that facet grow.
+#' @param cut_score One cut score in score units for `Phi_lambda`.
+#' @param cost Optional one-sided formula that gives the cost of a D study
+#'   from `F1` and `F2`, such as `~ 5 * F1 + F1 * F2` for a cost of 5 for each
+#'   task and 1 for each rating. The result then has the `cost` of each D
+#'   study, and [find_d_designs()] takes a `budget`.
 #'
-#' @returns An object of class `d_study_comparison`, a list with the following
-#'   elements:
-#' \describe{
-#'   \item{\code{scenarios}}{A data frame with one row per D study. Columns
-#'     contain the row number (`scenario`), facet sample sizes, estimates of
-#'     `tau`, `delta`, `Delta`, `G`, and `Phi`, their `se_` columns,
-#'     `se_available`, and `status` (`"ok"`, `"warning"`, or `"error"`) with
-#'     the `warning` and `error` messages. See [d_study()] for the
-#'     definitions of the variances and coefficients. From a G study with
-#'     `method = "bayes"`, the estimates are posterior medians, the `se_`
-#'     columns posterior standard deviations, and `lower_G`, `upper_G`,
-#'     `lower_Phi`, and `upper_Phi` the bounds of the credible intervals. With
-#'     `reference`, `diff_G` and `diff_Phi` are the coefficients less those of
-#'     the reference D study, with their `se_diff_` columns and, with
-#'     `method = "bayes"`, `lower_diff_` and `upper_diff_` columns.}
-#'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
-#'     `method = "bayes"`, a list with the matrix of posterior draws of `tau`,
-#'     `delta`, `Delta`, `G`, and `Phi` of each D study, and the level of the
-#'     credible intervals.}
-#'   \item{Design information}{\code{g_design}, \code{d_design},
-#'     \code{d_nesting}, \code{universe_sizes},
-#'     \code{facet_columns}, \code{fixed_facet}, and \code{reference}, which
-#'     apply to all rows.}
-#' }
-#' @seealso [find_d_designs()] to select D studies that meet a target;
+#' @returns A `d_study_comparison` with one row per design in `scenarios`.
+#'   The size columns are `F1` and, when present, `F2`. Estimates, standard
+#'   errors, differences and posterior draws are as in
+#'   [compare_d_studies_general()]. Design information uses the keywords
+#'   of [d_study()], including `d_design`, `d_nesting` and `fixed_facet`.
+#'
+#' @seealso [find_d_designs()] to select D studies that meet a target or are
+#'   within a budget; [combine_d_studies()] to compare D studies of different
+#'   designs or universes of generalization;
 #'   [compare_d_studies_general()] for the result of [g_study_general()].
 #'
 #' @examples
@@ -861,7 +870,8 @@ print.d_study <- function(x, ..., digits = 7) {
 #'
 #' @export
 compare_d_studies <- function(g_study_result, universe_sizes, d_sizes,
-                              d_design = NULL, d_nesting = NULL, reference = NULL) {
+                              d_design = NULL, d_nesting = NULL, reference = NULL,
+                              cut_score = NULL, cost = NULL) {
   prepared <- .prepare_keyword_d_study(g_study_result, universe_sizes, d_design, d_nesting)
   design <- prepared$design
   facet_names <- prepared$facet_names
@@ -872,7 +882,8 @@ compare_d_studies <- function(g_study_result, universe_sizes, d_sizes,
     universe_sizes = .symbol_sizes(prepared$universe_sizes),
     d_sizes = .symbol_sizes(candidates),
     d_design = design$string,
-    reference = reference
+    reference = reference,
+    cut_score = cut_score
   )
 
   scenarios <- general$scenarios
@@ -880,6 +891,14 @@ compare_d_studies <- function(g_study_result, universe_sizes, d_sizes,
   names(scenarios)[size_columns] <- facet_names
   other_columns <- setdiff(names(scenarios), c("scenario", facet_names))
   scenarios <- scenarios[c("scenario", facet_names, other_columns)]
+  # The cost is a formula in F1 and F2, placed before the status of each row.
+  if (!is.null(cost)) {
+    scenarios$cost <- .scenario_cost(cost, scenarios[facet_names])
+    last_columns <- c(
+      grep("diff_", names(scenarios), value = TRUE), "status", "warning", "error"
+    )
+    scenarios <- scenarios[c(setdiff(names(scenarios), last_columns), last_columns)]
+  }
 
   result <- list(
     scenarios = scenarios,
@@ -892,7 +911,11 @@ compare_d_studies <- function(g_study_result, universe_sizes, d_sizes,
     fixed_facet = g_study_result$fixed_facet,
     coefficient_draws = general$coefficient_draws,
     level = general$level,
-    reference = general$reference
+    gradients = general$gradients,
+    vcov_source = general$vcov_source,
+    reference = general$reference,
+    cut_score = general$cut_score,
+    cost = cost
   )
   class(result) <- "d_study_comparison"
   return(result)
@@ -900,6 +923,10 @@ compare_d_studies <- function(g_study_result, universe_sizes, d_sizes,
 
 #' @export
 print.d_study_comparison <- function(x, ..., digits = 7, row.names = FALSE) {
+  if (!is.null(x$sets)) {
+    .print_comparison_sets(x, digits, row.names, ...)
+    return(invisible(x))
+  }
   design_line <- x$d_design
   if (x$d_design != x$g_design) {
     design_line <- paste0(x$g_design, " -> ", x$d_design)

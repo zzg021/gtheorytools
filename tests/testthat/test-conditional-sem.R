@@ -132,6 +132,7 @@ test_that("Within-person components are the ANOVA estimates of each person's sco
 test_that("Conditional error variances average to those of the D study", {
   cases <- list(
     list(brennan_p_x_i, "p x i", c(i = Inf), c(i = 7)),
+    list(brennan_p_x_i, "p x i", c(i = Inf), c(i = Inf)),
     list(brennan_p_x_i, "p x i", c(i = 20), c(i = 5)),
     list(brennan_p_x_i, "p x i", c(i = Inf), c(i = 12), "i:p"),
     list(brennan_i_in_p, "i:p", c(i = Inf), c(i = 8)),
@@ -301,17 +302,9 @@ test_that("conditional_sem() stops for other D studies", {
   expect_error(conditional_sem(d_logit), "without family")
   g <- g_study_general(brennan_p_x_i, "p x i")
   expect_error(conditional_sem(g), "d_study")
-  d <- d_study_general(g, "p", c(i = Inf))
-  d$scores <- NULL
-  expect_error(conditional_sem(d), "Run the G study and the D study again")
 })
 
 test_that("The plot shows the SEMs, their fitted curve, and the overall SEM", {
-  draws <- function(plot_object) {
-    grDevices::pdf(NULL)
-    on.exit(grDevices::dev.off())
-    expect_no_warning(ggplot2::ggplotGrob(plot_object))
-  }
   g <- g_study_general(brennan_p_x_i_x_o, "p x i x o")
   sems <- conditional_sem(d_study_general(g, "p", c(i = Inf, o = Inf)))
   plot_object <- plot(sems)
@@ -325,8 +318,8 @@ test_that("The plot shows the SEMs, their fitted curve, and the overall SEM", {
   expect_equal(
     curve$y^2, quadratic[[1]] + quadratic[[2]] * curve$x + quadratic[[3]] * curve$x^2
   )
-  draws(plot_object)
-  draws(plot(sems, quantity = "delta"))
+  expect_draws(plot_object)
+  expect_draws(plot(sems, quantity = "delta"))
 
   g_missing <- g_study_general(brennan_p_x_i_missing, "p x i", method = "anova")
   pattern <- conditional_sem(d_study_general(g_missing, "p", c(i = Inf)))

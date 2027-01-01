@@ -155,6 +155,22 @@
   return(list(df = df[effect_names], mean_products = mean_products))
 }
 
+# Two variables with no cell of the linked facets in common have no scores
+# that bear on their covariance components.
+.check_common_cells <- function(common_cells, linked_columns) {
+  no_common <- which(common_cells == 0 & upper.tri(common_cells), arr.ind = TRUE)
+  if (nrow(no_common) > 0) {
+    pair <- rownames(common_cells)[no_common[1, ]]
+    stop(
+      "Variables ", paste(pair, collapse = " and "), " have scores in no common cell of ",
+      paste(linked_columns, collapse = " and "), ", so their covariance ",
+      "components cannot be estimated.",
+      call. = FALSE
+    )
+  }
+  return(invisible(NULL))
+}
+
 # Covariance components of two variables, the columns of `cell_means`, from
 # the cells of the linked facets in which both have scores. Each cell holds
 # the mean of a variable's scores in it. The expected product of two cell
@@ -168,14 +184,6 @@
                                         effect_labels, linked_columns) {
   variables <- paste(colnames(cell_means), collapse = " and ")
   in_both <- !is.na(cell_means[, 1]) & !is.na(cell_means[, 2])
-  if (!any(in_both)) {
-    stop(
-      "Variables ", variables, " have scores in no common cell of ",
-      paste(linked_columns, collapse = " and "), ", so their covariance ",
-      "components cannot be estimated.",
-      call. = FALSE
-    )
-  }
   common_facets <- cell_facets[in_both, , drop = FALSE]
   products <- .mean_products(common_facets, cell_means[in_both, , drop = FALSE], effect_names)
   no_df <- products$df < 1
@@ -408,6 +416,7 @@
   keys <- rownames(index)
   element_labels <- .element_labels(effect_labels[index$effect], index, variable_levels)
   common_cells <- crossprod(!is.na(cell_means))
+  .check_common_cells(common_cells, design$facet_columns[roles$linked])
   mean_products <- rep(NA_real_, length(keys))
   names(mean_products) <- keys
   statistics <- NULL
@@ -429,7 +438,7 @@
     )
     fitted_model <- .fit_multivariate_bayes(
       observed, variable, within_effects, linked_effects, index, effect_labels,
-      common_cells, design$facet_columns[roles$linked], anova_study, bayes_options
+      anova_study, bayes_options
     )
     estimates <- fitted_model$estimates
     vcov <- fitted_model$vcov

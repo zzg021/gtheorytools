@@ -172,15 +172,22 @@
 # (Eq. 6.1). For unbalanced data the analogous mean squares are correlated, and
 # the covariance is estimated from all of them together. An estimated
 # sampling variance below zero gives that component an NA standard error.
-.anova_components <- function(anova_table, ems_coefficients, dat, balanced, effect_labels) {
+# For a plan, use the assumed components and 2 EMS^2 / df. Keep supplied
+# components as given to avoid rounding a zero to a small positive value.
+.anova_components <- function(anova_table, ems_coefficients, dat, balanced, effect_labels,
+                              supplied = NULL, assumed = FALSE) {
   effects <- anova_table$effect
   mean_squares <- anova_table$mean_square
   ms_weights <- solve(ems_coefficients)
-  vc <- as.vector(ms_weights %*% mean_squares)
-  names(vc) <- effects
+  vc <- supplied
+  if (is.null(vc)) {
+    vc <- as.vector(ms_weights %*% mean_squares)
+    names(vc) <- effects
+  }
 
   if (balanced) {
-    ms_variance <- 2 * mean_squares^2 / (anova_table$df + 2)
+    denominator <- if (assumed) anova_table$df else anova_table$df + 2
+    ms_variance <- 2 * mean_squares^2 / denominator
     vcov <- ms_weights %*% diag(ms_variance, nrow = length(ms_variance)) %*% t(ms_weights)
   } else {
     vcov <- .anova_covariance_unbalanced(

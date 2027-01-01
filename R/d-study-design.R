@@ -29,9 +29,7 @@
 
 # Check one set of D-study sizes; n' cannot exceed a finite N'.
 .check_d_study_sizes <- function(universe_values, d_sizes, facet_names, facet_columns) {
-  d_values <- .check_size_vector(
-    d_sizes, "d_sizes", facet_names, allow_inf = FALSE
-  )
+  d_values <- .check_size_vector(d_sizes, "d_sizes", facet_names)
 
   for (facet in facet_names) {
     if (d_values[[facet]] > universe_values[[facet]]) {

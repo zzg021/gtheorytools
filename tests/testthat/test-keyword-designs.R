@@ -173,7 +173,7 @@ test_that("d_study() repeats the G-study pattern of unbalanced data", {
   expect_null(keyword$d_sizes)
 })
 
-test_that("compare_d_studies() varies F1 fastest and works with find_d_designs()", {
+test_that("compare_d_studies() varies F1 fastest", {
   g <- g_study(
     brennan_p_x_r_in_t, p = "p", f1 = "t", f2 = "r", design = "partially_nested",
     method = "anova"
@@ -191,10 +191,6 @@ test_that("compare_d_studies() varies F1 fastest and works with find_d_designs()
   expect_equal(keyword$scenarios$F2, rep(c(2, 4), each = 3))
   columns <- c("G", "Phi", "se_G", "diff_G", "se_diff_G", "diff_Phi", "se_diff_Phi")
   expect_equal(keyword$scenarios[columns], general$scenarios[columns])
-  expect_equal(
-    find_d_designs(keyword, "G", 0.6)$designs$scenario,
-    find_d_designs(general, "G", 0.6)$designs$scenario
-  )
 })
 
 test_that("The keyword functions check their own arguments", {

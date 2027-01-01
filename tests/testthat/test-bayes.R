@@ -23,7 +23,9 @@ expect_d_study_of_each_draw <- function(g, universe_sizes, d_sizes = NULL, d_des
     g_draws, object_of_measurement = "p", universe_sizes = universe_sizes,
     d_sizes = d_sizes, d_design = d_design
   )
-  tables <- c("coefficient_results", "single_obs_results", "d_mean_results")
+  tables <- c(
+    "coefficient_results", "single_obs_results", "d_mean_results", "equal_error_results"
+  )
   estimates <- list()
   for (k in 1:7) {
     g$variance_component <- g_draws$variance_component_draws[k, ]
@@ -40,10 +42,15 @@ expect_d_study_of_each_draw <- function(g, universe_sizes, d_sizes = NULL, d_des
     estimates$d_mean_results <- rbind(
       estimates$d_mean_results, d_k$d_mean_results$mean_score_estimate
     )
+    estimates$equal_error_results <- rbind(
+      estimates$equal_error_results, d_k$equal_error_results$estimate
+    )
   }
   expect_equal(unname(d$coefficient_draws), estimates$coefficient_results)
-  estimate_columns <- c("estimate", "single_obs_estimate", "mean_score_estimate")
-  for (k in 1:3) {
+  estimate_columns <- c(
+    "estimate", "single_obs_estimate", "mean_score_estimate", "estimate"
+  )
+  for (k in which(tables %in% names(estimates))) {
     table <- d[[tables[k]]]
     draws <- estimates[[tables[k]]]
     expect_equal(table[[estimate_columns[k]]], apply(draws, 2, median))
@@ -125,6 +132,8 @@ test_that("A D study from draws is the D study of each draw", {
   expect_d_study_of_each_draw(g_fixed, c(r = Inf), c(r = 4))
   g_pio <- g_study_general(brennan_p_x_i_x_o, design = "p x i x o")
   expect_d_study_of_each_draw(g_pio, c(i = Inf, o = Inf), c(i = 4, o = 2), "p x (i:o)")
+  # The limit as the items grow, with the sizes of equal error.
+  expect_d_study_of_each_draw(g_pio, c(i = Inf, o = Inf), c(i = Inf, o = 2))
 
   # The G-study pattern of missing scores.
   g_pi <- g_study_general(brennan_p_x_i_missing, design = "p x i")
@@ -192,6 +201,74 @@ test_that("Comparisons carry the draws, and designs are selected by probability"
   expect_identical(selection$meets_target, c(TRUE, TRUE, NA))
   selection <- find_d_designs(comparison, coefficient = "G", target = target, probability = 0.5)
   expect_false(selection$meets_target[2])
+})
+
+test_that("Error SDs and ratios are those of each draw, and an error SD is selected by probability", {
+  g <- g_study_general(brennan_p_x_i_x_o, design = "p x i x o")
+  g_draws <- with_draws(g, two_levels = "po")
+  universe_sizes <- c(i = Inf, o = Inf)
+  d <- d_study_general(g_draws, "p", universe_sizes, c(i = 4, o = 2))
+  draws <- d$coefficient_draws
+  errors <- draws[, c("delta", "Delta")]
+  precision_draws <- cbind(sqrt(errors), draws[, "tau"] / errors, sqrt(errors / draws[, "tau"]))
+  expect_equal(d$precision_results$estimate, unname(apply(precision_draws, 2, median)))
+  expect_equal(
+    d$precision_results$lower, unname(apply(precision_draws, 2, quantile, probs = 0.1))
+  )
+  # po is in both error variances.
+  expect_true(all(is.na(d$precision_results$standard_error)))
+  d <- d_study_general(with_draws(g), "p", universe_sizes, c(i = 4, o = 2))
+  expect_equal(d$precision_results$standard_error, unname(apply(precision_draws, 2, sd)))
+
+  # A target between the third and fourth smallest of the 7 draws of
+  # sigma(Delta).
+  comparison <- compare_d_studies_general(
+    g_draws, "p", universe_sizes, list(i = c(4, 8), o = 2)
+  )
+  sigma_draws <- sort(sqrt(draws[, "Delta"]))
+  target <- mean(sigma_draws[3:4])
+  selection <- find_d_designs(comparison, "Delta", target = target, probability = 0.4)
+  expect_equal(selection$designs$posterior_probability[1], 3 / 7)
+  expect_true(all(selection$meets_target))
+  selection <- find_d_designs(comparison, "Delta", target = target, probability = 0.5)
+  expect_false(selection$meets_target[1])
+
+  expect_error(
+    d_study_general(g_draws, "p", universe_sizes, c(i = 4, o = 2), cut_score = 4),
+    "method = \"reml\" or \"anova\""
+  )
+})
+
+test_that("Differences between sets and from the best design within a budget are taken in each draw", {
+  g <- g_study_general(brennan_p_x_i_x_o, design = "p x i x o")
+  g_draws <- with_draws(g)
+  universe_sizes <- c(i = Inf, o = Inf)
+  crossed <- compare_d_studies_general(
+    g_draws, "p", universe_sizes, list(i = c(4, 8), o = 2), cost = ~ i * o
+  )
+  nested <- compare_d_studies_general(
+    g_draws, "p", universe_sizes, c(i = 4, o = 2), d_design = "p x (i:o)", cost = ~ i * o
+  )
+  combined <- combine_d_studies(crossed, nested, reference = 1)
+  draws <- combined$coefficient_draws
+  difference <- draws[[3]][, "G"] - draws[[1]][, "G"]
+  third <- combined$scenarios[3, ]
+  expect_equal(third$diff_G, median(difference))
+  expect_equal(third$se_diff_G, sd(difference))
+  expect_equal(third$lower_diff_G, unname(quantile(difference, 0.1)))
+  expect_equal(third$upper_diff_G, unname(quantile(difference, 0.9)))
+
+  # The smallest median sigma(Delta) at a cost of 8 or less.
+  selection <- find_d_designs(combined, "Delta", budget = 8)
+  affordable <- c(1, 3)
+  best <- affordable[which.min(combined$scenarios$Delta[affordable])]
+  other <- setdiff(affordable, best)
+  expect_equal(selection$best, best)
+  difference <- sqrt(draws[[other]][, "Delta"]) - sqrt(draws[[best]][, "Delta"])
+  row <- selection$designs[selection$designs$scenario == other, ]
+  expect_equal(row$diff_best, median(difference))
+  expect_equal(row$se_diff_best, sd(difference))
+  expect_equal(row$lower_diff_best, unname(quantile(difference, 0.1)))
 })
 
 test_that("Arguments of method = \"bayes\" are checked", {
@@ -288,4 +365,18 @@ test_that("With a fixed facet, Eq. 3.34 is applied to each draw", {
     quantile(person, c(0.1, 0.9), names = FALSE)
   )
   expect_true(all(is.na(reported[reported$effect == "t", c("lower", "upper")])))
+})
+
+test_that("The median error SD is computed on the SD scale for an even number of draws", {
+  g <- with_draws(g_study_general(brennan_p_x_i, "p x i", method = "anova"))
+  g$variance_component_draws <- g$variance_component_draws[1:6, ]
+  comparison <- compare_d_studies_general(g, "p", c(i = Inf), list(i = 1:2), cost = ~ i)
+  expected <- median(sqrt(g$variance_component_draws[, "pi"]))
+  selection <- find_d_designs(comparison, "delta", target = expected)
+  expect_equal(selection$designs$sigma_delta, expected / sqrt(1:2))
+  expect_equal(plot(selection)$data$estimate, selection$designs$sigma_delta)
+
+  g$variance_component_draws <- g$variance_component_draws[6:1, ]
+  reordered <- compare_d_studies_general(g, "p", c(i = Inf), list(i = 1:2))
+  expect_error(combine_d_studies(comparison, reordered), "same G-study result")
 })

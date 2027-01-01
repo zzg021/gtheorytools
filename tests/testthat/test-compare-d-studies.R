@@ -211,7 +211,7 @@ test_that("find_d_designs() keeps the rows that meet the target", {
 
   # A coefficient such as tau, a target on the percent scale, a recycled
   # target, and a target compared as a string would change the selection.
-  expect_error(find_d_designs(comparison, "tau", 0.8), "must be \"G\" or \"Phi\"")
+  expect_error(find_d_designs(comparison, "tau", 0.8), "must be one of \"G\", \"Phi\", \"delta\", \"Delta\"")
   for (target in list(80, c(0.8, 0.9), "0.8")) {
     expect_error(find_d_designs(comparison, "G", target), "between 0 and 1")
   }

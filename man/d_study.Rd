@@ -9,7 +9,8 @@ d_study(
   universe_sizes,
   d_sizes = NULL,
   d_design = NULL,
-  d_nesting = NULL
+  d_nesting = NULL,
+  cut_score = NULL
 )
 }
 \arguments{
@@ -22,6 +23,8 @@ G study may be omitted.}
 \item{d_sizes}{D-study sample sizes n', whole numbers named as in
 \code{universe_sizes}, with \verb{1 <= n' <= N'}. For a nested facet, n' is the
 number of conditions in each level of the facets it is nested within.
+\code{Inf}, for a facet with an infinite universe, gives the limit as its
+number of conditions grows.
 \code{NULL}, the default, repeats the G study: its sample sizes for balanced
 data, and its pattern of scores for unbalanced data (see Unbalanced data).}
 
@@ -31,6 +34,11 @@ data, and its pattern of scores for unbalanced data (see Unbalanced data).}
 \item{d_nesting}{\code{"F2:F1"} or \code{"F1:F2"}, required when a fully crossed
 G study is recoded to a nested design. It is \code{"F2:F1"} for a nested
 G study.}
+
+\item{cut_score}{Optional numeric vector of cut scores for
+\eqn{\Phi(\lambda)}, in score units. Use a univariate G study of
+observed scores fitted by REML or ANOVA, or supply \code{grand_mean}
+in \code{\link[=g_study_from_summary]{g_study_from_summary()}}.}
 }
 \value{
 An object of class \code{d_study}, a list with the following elements:
@@ -43,6 +51,17 @@ of the credible intervals, \code{lower} and \code{upper}.}
 \item{\code{coefficient_draws}, \code{level}}{From a G study with
 \code{method = "bayes"}, the matrix of posterior draws of \code{tau}, \code{delta},
 \code{Delta}, \code{G}, and \code{Phi}, and the level of the credible intervals.}
+\item{\code{precision_results}}{A data frame with estimates and standard
+errors of the error SDs, the signal-noise ratios, and the
+error-tolerance ratios.}
+\item{\code{equal_error_results}}{With \code{d_sizes}, a data frame with the
+n' of each facet with an infinite universe at which the error variance
+that decreases with it equals the rest, for \code{delta} and \code{Delta}, with
+standard errors.}
+\item{\code{cut_score_results}, \code{grand_mean},
+\code{grand_mean_variance}}{With \code{cut_score}, a data frame with
+\eqn{E/T(\lambda)} and \eqn{\Phi(\lambda)} for each cut score, the
+grand mean of the G-study scores, and its error variance.}
 \item{\code{single_obs_results}}{A data frame of single-observation
 variance components and standard errors.}
 \item{\code{d_mean_results}}{A data frame of mean-score variance
@@ -77,7 +96,8 @@ computed for each posterior draw.
 }
 \details{
 A facet is random when N' is infinite, finite when \verb{n' < N' < Inf}, and
-fixed in the D study when \verb{n' = N'}.
+fixed when \verb{n' = N'} is finite. See \code{\link[=d_study_general]{d_study_general()}} for the formulas
+for error SDs, ratios, cut scores, and limits.
 }
 \section{Coefficients}{
 

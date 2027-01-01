@@ -2,45 +2,90 @@
 % Please edit documentation in R/d-study-planning.R
 \name{find_d_designs}
 \alias{find_d_designs}
-\title{Select D Studies That Meet a Coefficient Target}
+\title{Select D Studies That Meet a Target or Are Within a Budget}
 \usage{
-find_d_designs(comparison, coefficient, target, probability = NULL)
+find_d_designs(
+  comparison,
+  coefficient,
+  target = NULL,
+  probability = NULL,
+  budget = NULL
+)
 }
 \arguments{
-\item{comparison}{The object returned by \code{\link[=compare_d_studies]{compare_d_studies()}} or
-\code{\link[=compare_d_studies_general]{compare_d_studies_general()}}.}
+\item{comparison}{The object returned by \code{\link[=compare_d_studies]{compare_d_studies()}},
+\code{\link[=compare_d_studies_general]{compare_d_studies_general()}}, or \code{\link[=combine_d_studies]{combine_d_studies()}}.}
 
-\item{coefficient}{\code{"G"} or \code{"Phi"} (see \code{\link[=d_study]{d_study()}}), or \code{"EAP"} for a
-comparison that reports it (see \code{\link[=d_study_general]{d_study_general()}}).}
+\item{coefficient}{\code{"G"} or \code{"Phi"} (see \code{\link[=d_study]{d_study()}}); \code{"delta"} or
+\code{"Delta"} for the SD of relative or absolute error,
+\eqn{\sigma(\delta)} or \eqn{\sigma(\Delta)}; or \code{"EAP"} or
+\code{"Phi_lambda"} for a comparison that reports it (see
+\code{\link[=d_study_general]{d_study_general()}}).}
 
-\item{target}{A number between 0 and 1. An estimate equal to the target up
-to rounding error, \code{sqrt(.Machine$double.eps)}, qualifies.}
+\item{target}{For a coefficient, its smallest value, a number between 0
+and 1. For an error SD, its largest value, a positive number in the
+units of the scores. An estimate equal to the target up to rounding
+error, \code{sqrt(.Machine$double.eps)}, qualifies. Give \code{target}, \code{budget},
+or both.}
 
 \item{probability}{Optional number between 0 and 1: the minimum posterior
-probability that the coefficient is at least \code{target}, for a comparison
-from a G study with \code{method = "bayes"}. The default, \code{NULL}, selects by
-the estimate, which is then the posterior median.}
+probability of meeting the target, for a comparison from a G study with
+\code{method = "bayes"}. The default, \code{NULL}, selects by the estimate, which
+is then the posterior median.}
+
+\item{budget}{Optional largest cost, in the units of the \code{cost} of the
+comparison.}
 }
 \value{
 An object of class \code{d_study_selection}, a list with the following
 elements:
 \describe{
 \item{\code{designs}}{The rows of \code{comparison$scenarios} that meet the
-target, in their original order. With \code{probability}, the column
-\code{posterior_probability} gives the probability of meeting the target.}
-\item{\code{coefficient}}{The selected coefficient.}
-\item{\code{target}, \code{probability}}{The minimum coefficient value
-and posterior probability.}
+target and are within the budget, in their original order. For an
+error SD, the column \code{sigma_delta} or \code{sigma_Delta} gives it. With
+\code{probability}, the column \code{posterior_probability} gives the probability
+of meeting the target. For a comparison with a cost, \code{efficient} marks
+the efficient designs. With \code{budget}, \code{diff_best} and \code{se_diff_best}
+are the difference from the best design within the budget and its
+standard error, which is \code{NA} for \code{"EAP"} and \code{"Phi_lambda"}; from a G
+study with \code{method = "bayes"}, \code{diff_best} is the posterior median of
+the difference, with \code{lower_diff_best} and \code{upper_diff_best}.}
+\item{\code{limits}}{The rows of \code{comparison$scenarios} with a sample
+size of \code{Inf}, which are limits and not designs, with the same columns
+and \code{meets_target}. A target that a limit does not meet is not reached
+with the finite sizes of that row, however many conditions the facets
+at \code{Inf} have.}
+\item{\code{coefficient}}{The selected coefficient or error SD.}
+\item{\code{target}, \code{probability}, \code{budget}}{The target,
+the minimum posterior probability, and the budget.}
+\item{\code{best}}{With \code{budget}, the row number of the best design
+within it.}
 \item{\code{meets_target}}{Whether each D study meets the target; \code{NA}
-when the coefficient has no finite estimate.}
+when the selected quantity has no finite estimate. Without a target,
+\code{TRUE} for every D study with a finite estimate.}
+\item{\code{within_budget}}{With \code{budget}, whether the cost of each D
+study is at most the budget.}
 \item{\code{comparison}}{The input comparison object.}
 }
 }
 \description{
-Returns the D studies in \code{comparison} whose estimated G, Phi, or EAP
-reliability is at least \code{target}, or, with \code{probability}, whose posterior
-probability of meeting the target is at least \code{probability}.
+Select designs from the supplied rows by a minimum coefficient, a
+maximum error SD, a budget, or both a target and a budget. Rows with
+an infinite size describe limits and are listed separately.
 }
+\section{Cost and budget}{
+
+A design is \code{efficient} if it has the best value at its cost and
+improves on every cheaper design. Higher coefficients and smaller error
+SDs are better. Only supplied designs with finite costs compete.
+
+The budget determines the reference for \code{diff_best}. The best affordable
+estimate wins, with ties resolved by lower cost and then row order.
+A target or posterior probability filters the rows shown, without
+changing this reference. The SE or credible interval compares two
+fixed designs. It does not account for choosing the best from the data.
+}
+
 \examples{
 # p x (r:t) designs with at most 12 ratings per person (Brennan, 2001,
 # Table 4.6) whose G coefficient is at least .55.
@@ -53,6 +98,18 @@ comparison <- compare_d_studies(
   d_sizes = data.frame(F1 = 1:6, F2 = c(12, 6, 4, 3, 2, 2))
 )
 find_d_designs(comparison, coefficient = "G", target = 0.55)
+
+# The designs whose SD of absolute error is at most 0.7 score points.
+find_d_designs(comparison, coefficient = "Delta", target = 0.7)
+
+# A task costs 5 units and each rating costs 1 unit. Include the
+# limit for each task count and select affordable designs.
+costs <- compare_d_studies(
+  g_prt, universe_sizes = c(F1 = Inf, F2 = Inf),
+  d_sizes = list(F1 = 1:3, F2 = c(2, 4, 6, Inf)),
+  cost = ~ 5 * F1 + F1 * F2
+)
+find_d_designs(costs, coefficient = "G", target = 0.55, budget = 30)
 
 # The designs whose G coefficient is at least .55 with posterior
 # probability .50 or more.

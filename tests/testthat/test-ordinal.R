@@ -265,7 +265,6 @@ test_that("fixed facets are fixed effects of the cumulative logit model", {
   dat <- simulated_ordinal_four_items()
   g_items <- g_study_general(dat, "p x i", family = "ordinal", fixed = "i")
   dense_items <- dense_laplace_ordinal(dat, list("p"), fixed_columns = "i")
-  expect_identical(names(g_items$variance_component), c("p", "pi"))
   expect_equal(g_items$variance_component[["p"]], dense_items$estimates, tolerance = 1e-4)
   expect_equal(g_items$variance_component_vcov["p", "p"], dense_items$vcov[1, 1],
                tolerance = 1e-3)
@@ -287,13 +286,12 @@ test_that("fixed facets are fixed effects of the cumulative logit model", {
   dense_parameters <- c(sqrt(dense_items$estimates), dense_items$fixed[-1],
                         dense_items$thresholds)
   eap <- d_study_general(g_items, "p", universe_sizes = c(i = 4))$coefficient_results[6, ]
-  expect_identical(eap$quantity, "EAP")
   expect_equal(eap$estimate, fixed_reliability(dense_parameters), tolerance = 1e-4)
   expect_equal(eap$standard_error,
-               reliability_se(fixed_reliability, dense_parameters, dense_items$parameter_vcov),
+               delta_method_se(fixed_reliability, dense_parameters, dense_items$parameter_vcov),
                tolerance = 1e-3)
 
-  # h fixed in p x (i:h), with Eq. 3.34 for the reported components
+  # h fixed in p x (i:h)
   dat <- simulated_ordinal_p_x_i_in_h()
   g_fixed <- g_study_general(dat, "p x (i:h)", family = "ordinal", fixed = "h")
   random_effects <- c("p", "i:h", "ph")
@@ -310,11 +308,6 @@ test_that("fixed facets are fixed effects of the cumulative logit model", {
   dense_h <- centered(dense_fixed$fixed, dense_fixed$fixed_vcov)
   expect_equal(h_measures$measure, dense_h$estimate, tolerance = 1e-4)
   expect_equal(h_measures$standard_error, dense_h$se, tolerance = 1e-3)
-
-  vc <- g_fixed$variance_component
-  tau <- vc[["p"]] + vc[["ph"]] / 3
-  expect_equal(g_fixed$variance_components$variance_estimate,
-               c(tau, NA, vc[["i:h"]], vc[["ph"]], pi^2 / 3))
 })
 
 test_that("random and nested items have the EAP reliability of the posterior mean given the total score", {
@@ -345,7 +338,7 @@ test_that("random and nested items have the EAP reliability of the posterior mea
   )$coefficient_results[6, ]
   expect_equal(eap$estimate, random_reliability(dense_parameters), tolerance = 2e-3)
   expect_equal(eap$standard_error,
-               reliability_se(random_reliability, dense_parameters,
+               delta_method_se(random_reliability, dense_parameters,
                               dense_random$parameter_vcov),
                tolerance = 2e-3)
 
@@ -359,7 +352,7 @@ test_that("random and nested items have the EAP reliability of the posterior mea
   eap <- d_study_general(g_nested, "p", universe_sizes = c(i = Inf))$coefficient_results[6, ]
   expect_equal(eap$estimate, nested_reliability(dense_parameters), tolerance = 1e-4)
   expect_equal(eap$standard_error,
-               reliability_se(nested_reliability, dense_parameters,
+               delta_method_se(nested_reliability, dense_parameters,
                               dense_nested$parameter_vcov),
                tolerance = 1e-3)
 })

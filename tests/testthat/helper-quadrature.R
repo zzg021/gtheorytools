@@ -8,14 +8,3 @@ gauss_hermite <- function(n_points) {
   decomposition <- eigen(jacobi, symmetric = TRUE)
   return(list(points = decomposition$values, weights = decomposition$vectors[1, ]^2))
 }
-
-# The delta-method SE of `reliability` at `parameters`, with the gradient by
-# central differences.
-reliability_se <- function(reliability, parameters, parameters_vcov) {
-  gradient <- numeric(length(parameters))
-  for (k in seq_along(parameters)) {
-    shift <- replace(numeric(length(parameters)), k, 1e-3)
-    gradient[k] <- (reliability(parameters + shift) - reliability(parameters - shift)) / 2e-3
-  }
-  return(sqrt(drop(gradient %*% parameters_vcov %*% gradient)))
-}

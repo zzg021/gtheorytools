@@ -14,7 +14,13 @@
 #'   a multivariate design and the coefficients of each variable and of a
 #'   composite. The families `"binomial"` and `"ordinal"` support dichotomous
 #'   and ordinal scores on a logistic latent scale.
-#' - [find_d_designs()] selects D studies that meet a coefficient target.
+#' - [find_d_designs()] selects D studies that meet a target for a
+#'   coefficient or an error SD, or whose cost is within a budget.
+#' - [combine_d_studies()] compares D studies of different designs or
+#'   universes of generalization.
+#' - [g_study_from_summary()] makes a G study from mean squares or variance
+#'   components with their sample sizes, and [plan_g_study()] gives the
+#'   standard errors expected of a planned G study.
 #' - [conditional_sem()] estimates the absolute and relative standard error of
 #'   measurement of each person for a univariate D study.
 #' - `plot()` draws the variance components of a G study, the coefficients of
@@ -38,7 +44,7 @@
 #' @importFrom grDevices colorRampPalette
 #' @importFrom methods is new
 #' @importFrom stats as.formula binomial cov dnorm dt formula gaussian median
-#'   model.frame nlminb optimHess plogis qnorm quantile sd sigma vcov
+#'   model.frame nlminb optimHess plogis qnorm quantile sd sigma terms vcov
 #' @importFrom utils combn modifyList
 #' @keywords internal
 "_PACKAGE"

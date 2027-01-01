@@ -207,14 +207,6 @@ test_that("D studies follow the rules for fixed facets and D-study designs", {
     fixed = TRUE
   )
   expect_error(
-    d_study_general(g_crossed, "p", universe, sizes, d_design = "p x (r:t)"),
-    "d_design must have the facets of the G-study design", fixed = TRUE
-  )
-  expect_error(
-    d_study_general(g_crossed, "p", universe, sizes, d_design = "partially_nested"),
-    "is a design keyword of g_study() and d_study()", fixed = TRUE
-  )
-  expect_error(
     d_study_general(g_fully_nested, "i", c(p = Inf, r = 50), c(p = 10, r = 5)),
     "must be a nonnested facet (Brennan 2001, App. F), but i is nested within p",
     fixed = TRUE

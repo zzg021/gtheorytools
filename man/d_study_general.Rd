@@ -10,7 +10,8 @@ d_study_general(
   universe_sizes,
   d_sizes = NULL,
   d_design = NULL,
-  weights = NULL
+  weights = NULL,
+  cut_score = NULL
 )
 }
 \arguments{
@@ -27,6 +28,8 @@ fixed in the G study may be omitted.}
 \item{d_sizes}{D-study sample sizes n', whole numbers named as in
 \code{universe_sizes}, with \verb{1 <= n' <= N'}. For a nested facet, n' is the
 number of conditions in each level of the facets it is nested within.
+\code{Inf}, for a facet with an infinite universe, gives the limit as its
+number of conditions grows.
 \code{NULL}, the default, repeats the G study: its sample sizes for balanced
 data, and its pattern of scores for unbalanced data (see Unbalanced data).}
 
@@ -40,6 +43,11 @@ the G study.}
 in the composite, in the order of the variables or named by them. The
 default is proportional to the number of conditions of each variable in
 the D study (see Multivariate D studies).}
+
+\item{cut_score}{Optional numeric vector of cut scores for
+\eqn{\Phi(\lambda)}, in score units. Use a univariate G study of
+observed scores fitted by REML or ANOVA, or supply \code{grand_mean}
+in \code{\link[=g_study_from_summary]{g_study_from_summary()}}.}
 }
 \value{
 An object of class \code{d_study_general}, a list with the following
@@ -54,6 +62,21 @@ the bounds of the credible intervals, \code{lower} and \code{upper}.}
 \item{\code{coefficient_draws}, \code{level}}{From a G study with
 \code{method = "bayes"}, the matrix of posterior draws of \code{tau}, \code{delta},
 \code{Delta}, \code{G}, and \code{Phi}, and the level of the credible intervals.}
+\item{\code{precision_results}}{A data frame with estimates and standard
+errors of the error SDs \code{sigma(delta)} and \code{sigma(Delta)}, the
+signal-noise ratios \code{S/N(delta)} and \code{S/N(Delta)}, and the
+error-tolerance ratios \code{E/T(delta)} and \code{E/T(Delta)}.}
+\item{\code{equal_error_results}}{With \code{d_sizes}, a data frame with a
+row for each facet with an infinite universe and for \code{delta} and
+\code{Delta} (\code{quantity}): the n' of that facet at which the error variance
+that decreases with it equals the rest (\code{estimate}), with its standard
+error; \code{NULL} when no error variance has both parts.}
+\item{\code{cut_score_results}, \code{grand_mean},
+\code{grand_mean_variance}}{With \code{cut_score}, a data frame with a row
+for each cut score: the estimate of \eqn{(\mu - \lambda)^2}
+(\code{squared_difference}), \code{error_tolerance} for \eqn{E/T(\lambda)},
+\code{Phi_lambda}, and their \code{se_} columns; the grand mean of the G-study
+scores; and its error variance.}
 \item{\code{single_obs_results}}{A data frame of single-observation
 variance components and standard errors.}
 \item{\code{d_mean_results}}{A data frame of mean-score variance
@@ -67,8 +90,9 @@ mean-score component estimates as one-row matrices.}
 \code{d_mean_vcov}}{Covariance matrices for the corresponding component
 estimates. \code{single_obs_vcov} and \code{d_mean_vcov} are \code{NULL} when
 \code{se_available} is \code{FALSE}.}
-\item{\code{coefficient_gradients}}{A matrix with the derivatives of G
-and Phi with respect to the single-observation components.}
+\item{\code{coefficient_gradients}, \code{error_gradients}}{Matrices
+with the derivatives of G and Phi, and of \code{delta} and \code{Delta}, with
+respect to the single-observation components.}
 \item{Design information}{\code{g_design}, \code{d_design},
 \code{object_of_measurement}, \code{component_mapping},
 \code{universe_sizes}, \code{d_sizes}, \code{facet_status}, and
@@ -98,9 +122,12 @@ for the composite, with standard errors. From a G study with
 the credible intervals, \code{lower} and \code{upper}, the ANOVA estimates,
 \code{anova_estimate}, and the medians under other priors, \code{lkj_2} and
 \code{half_normal}.}
-\item{\code{coefficient_gradients}}{A matrix with the derivatives of G
-and Phi of the composite with respect to the variances and covariances
-estimated in the G study.}
+\item{\code{coefficient_gradients}, \code{error_gradients}}{Matrices
+with the derivatives of G and Phi, and of \code{delta} and \code{Delta}, of the
+composite with respect to the variances and covariances estimated in
+the G study.}
+\item{\code{equal_error_results}}{The sizes of equal error of the
+composite, as for a G study without variables.}
 \item{\code{composite_components}}{A data frame with the composite of
 each effect and its standard error.}
 \item{\code{effective_weights}}{A data frame with the weight of each
@@ -142,7 +169,7 @@ G-study covariance matrix and the delta method. From a G study with
 }
 \details{
 A facet is random when N' is infinite, finite when \verb{n' < N' < Inf}, and
-fixed in the D study when \verb{n' = N'}. D-study effects are named as in
+fixed when \verb{n' = N'} is finite. D-study effects are named as in
 \code{\link[=g_study_general]{g_study_general()}} (\code{pr:t}). Recoding to a more nested design adds each
 G-study component to the D-study effect that contains its facets and the
 facets they are nested within; \code{component_mapping} lists the sums.
@@ -160,6 +187,48 @@ variance \eqn{\sigma^2(\tau)}, relative error variance
 G is the generalizability coefficient for relative decisions, such as
 ranking persons. Phi is the dependability coefficient for absolute
 decisions, such as comparing scores with a cut score.
+}
+
+\section{Error SDs, ratios, and cut scores}{
+
+\code{precision_results} reports relative and absolute error SDs in score
+units (logits for latent responses). For relative error the signal-noise
+ratio is \eqn{\tau / \delta = G / (1 - G)} and the error-tolerance ratio
+is \eqn{\sqrt{\delta / \tau}}{sqrt(delta / tau)}. For absolute error,
+replace \eqn{\delta} and G by \eqn{\Delta} and \eqn{\Phi}
+(Brennan, 2001, Sec. 2.5.1, Kane, 1996).
+
+For a cut score \eqn{\lambda}, let \eqn{T = \tau + (\mu - \lambda)^2}
+be the mean squared distance of universe scores from the cut score.
+The index of dependability (Brennan & Kane, 1977) and error-tolerance
+ratio are
+\deqn{\Phi(\lambda) = \frac{T}{T + \Delta}, \qquad
+E/T(\lambda) = \sqrt{\Delta / T}.}{
+Phi(lambda) = T / (T + Delta), E/T(lambda) = sqrt(Delta / T).}
+Following Brennan (2001, Eqs. 2.53 to 2.55), the estimate of
+\eqn{(\mu - \lambda)^2} is
+\eqn{(\bar X - \lambda)^2 - \hat\sigma^2(\bar X)}{(X-bar - lambda)^2 - Var(X-bar)}.
+The package uses the sample sizes of the G study because that study
+supplies the grand mean. Its sampling variance also enters the SEs.
+For unbalanced scores all universe sizes must be infinite.
+The corrected squared distance can be negative. If the resulting
+estimate of \eqn{T} is negative, both indices are \code{NA} with a warning.
+}
+
+\section{Limits and sizes of equal error}{
+
+For a facet with an infinite universe, hold other sizes and composite
+weights fixed. Each error variance has the form \eqn{A + B/n'}, where
+\eqn{B/n'} comes from effects containing this facet. Use \verb{n' = Inf} to
+obtain the limiting error variance \eqn{A} and the corresponding
+coefficients and SEs. The facet remains random.
+
+When both parts are positive they are equal at \eqn{n' = B/A}, where
+the error variance is twice its limit. This size need not be an integer.
+A near-zero estimate of A makes the ratio unstable. An error with no
+component outside the facet has no row in \code{equal_error_results}.
+For a composite, the size must be common to all variables. If an error
+variance reaches zero, its correlations and effective weights are undefined.
 }
 
 \section{Unbalanced data}{
@@ -210,9 +279,10 @@ the weights are proportional to the number of conditions of each
 variable, the product of n' over the facets nested within the variables
 or, with the G-study pattern, the number of their distinct conditions in
 the data, and so are equal when every facet is linked. Any weights may
-be given, such as \code{c(1, -1)} for a difference score. The composite of
-each effect is computed from the estimates as computed and set to zero
-when below zero.
+be given, such as \code{c(1, -1)} for a difference score. Supply explicit
+\code{weights} when a facet nested within the variables has size \code{Inf}.
+The composite of each effect uses the original estimates. A negative
+composite variance is then set to zero.
 The effective weight of a variable is its share of the composite variance
 (Eq. 10.34).
 
@@ -253,6 +323,12 @@ d_study_general(
   g_pi, object_of_measurement = "p", universe_sizes = c(i = Inf), d_sizes = c(i = 12)
 )
 
+# Cut scores from Table 2.12.
+d_study_general(
+  g_pi, object_of_measurement = "p", universe_sizes = c(i = Inf), d_sizes = c(i = 12),
+  cut_score = c(.6, .7, .8)
+)$cut_score_results
+
 # p x i with missing scores (Table 7.7), and the D study that repeats the
 # G-study pattern (Sec. 7.2.4).
 g_missing <- g_study_general(
@@ -267,6 +343,12 @@ g_pio <- g_study_general(brennan_p_x_i_x_o, design = "p x i x o")
 d_study_general(
   g_pio, object_of_measurement = "p",
   universe_sizes = c(i = Inf, o = Inf), d_sizes = c(i = 4, o = 2)
+)
+
+# Limits as the number of items grows, with two occasions.
+d_study_general(
+  g_pio, object_of_measurement = "p",
+  universe_sizes = c(i = Inf, o = Inf), d_sizes = c(i = Inf, o = 2)
 )
 
 # The same sample sizes with different items on each occasion, p x (i:o)
@@ -328,9 +410,15 @@ d_study_general(
 \references{
 Brennan, R. L. (2001). \emph{Generalizability theory}. Springer.
 
+Brennan, R. L., & Kane, M. T. (1977). An index of dependability for
+mastery tests. \emph{Journal of Educational Measurement, 14}(3), 277-289.
+
 Choi, J. (2013). \emph{Advances in combining generalizability theory and item
 response theory} (Doctoral dissertation, University of California,
 Berkeley). \url{https://escholarship.org/uc/item/7qv174cb}
+
+Kane, M. T. (1996). The precision of measurements. \emph{Applied Measurement in
+Education, 9}(4), 355-379.
 }
 \seealso{
 \code{\link[=compare_d_studies_general]{compare_d_studies_general()}} for several sets of sizes;

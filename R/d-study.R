@@ -31,9 +31,11 @@
 # The D-study steps that do not depend on d_sizes: checks on the G-study
 # result, object of measurement, universe sizes, and design; recoding; and the
 # single-observation components. compare_d_studies_general() runs them once
-# for all sample sizes.
+# for all sample sizes. With `cut_score`, they include the grand mean of the
+# G-study scores and the weights of the G-study components in its error
+# variance.
 .prepare_d_study <- function(g_study_result, object_of_measurement, universe_sizes,
-                             d_design = NULL) {
+                             d_design, cut_score) {
   .validate_g_study_result(g_study_result, "g_study_general")
   design <- .resolve_d_study_design(g_study_result, object_of_measurement, d_design)
   object_of_measurement <- design$object_of_measurement
@@ -45,7 +47,7 @@
     facet_columns
   )
   universe_values <- .check_size_vector(
-    universe_sizes, "universe_sizes", facet_names, allow_inf = TRUE
+    universe_sizes, "universe_sizes", facet_names
   )[facet_names]
 
   draws <- g_study_result$variance_component_draws
@@ -114,6 +116,19 @@
     single_obs_results <- .add_intervals(single_obs_results, single_obs_draws, level)
   }
 
+  grand_mean <- NULL
+  mean_weights <- NULL
+  if (!is.null(cut_score)) {
+    .check_cut_score(cut_score, g_study_result)
+    grand_mean <- g_study_result$grand_mean
+    if (is.null(grand_mean)) {
+      grand_mean <- mean(g_study_result$scores)
+    }
+    mean_weights <- .grand_mean_error_weights(
+      g_study_result, universe_values, object_of_measurement
+    )
+  }
+
   return(list(
     g_study_result = g_study_result,
     facet_names = facet_names,
@@ -132,8 +147,42 @@
     latent_residual = latent_residual,
     single_obs_draws = single_obs_draws,
     without_sd = without_sd,
-    level = level
+    level = level,
+    component_weights = weights %*% recoded$weights,
+    cut_score = cut_score,
+    grand_mean = grand_mean,
+    mean_weights = mean_weights
   ))
+}
+
+# A cut score is in the units of the scores, and Phi(lambda) is estimated
+# from the grand mean of the scores and the covariance matrix of the
+# estimated components.
+.check_cut_score <- function(cut_score, g_study_result) {
+  if (!is.numeric(cut_score) || length(cut_score) == 0L || !all(is.finite(cut_score))) {
+    stop("cut_score must be a vector of finite numbers.", call. = FALSE)
+  }
+  if (.latent_response(g_study_result$family)) {
+    stop(
+      "cut_score is in the units of the scores, and with family = \"",
+      g_study_result$family, "\" the D study describes the latent response.",
+      call. = FALSE
+    )
+  }
+  if (!is.null(g_study_result$variance_component_draws)) {
+    stop(
+      "cut_score needs a G study with method = \"reml\" or \"anova\".",
+      call. = FALSE
+    )
+  }
+  if (is.null(g_study_result$scores) && is.null(g_study_result$grand_mean)) {
+    stop(
+      "cut_score needs the mean of all scores: give grand_mean to ",
+      "g_study_from_summary().",
+      call. = FALSE
+    )
+  }
+  return(invisible(NULL))
 }
 
 # A D study that repeats the G-study pattern of unbalanced data has the
@@ -187,9 +236,67 @@
   ))
 }
 
-# The D-study steps for one set of sizes, given the result of .prepare_d_study().
-# d_sizes = NULL repeats the G-study pattern of unbalanced data.
-.evaluate_d_study <- function(prepared, d_sizes) {
+# The sizes of equal error (see .equal_error_rows()) of each facet with an
+# infinite universe of generalization, in the single-observation components.
+# The components that contain a facet have their multipliers at n' = 1 of that
+# facet, and the logistic residual is in the last component, which contains
+# every facet. From posterior draws, the size is computed for each draw.
+.equal_error_sizes <- function(prepared, d_values, multiplier, coefficient_weights) {
+  object_of_measurement <- prepared$object_of_measurement
+  effects <- colnames(prepared$single_obs)
+  error_weights <- coefficient_weights[c("delta", "Delta"), effects, drop = FALSE]
+  components <- prepared$single_obs[1, ] - prepared$latent_residual
+  draws <- prepared$single_obs_draws
+  combination_vcov <- function(weights) {
+    if (!prepared$se_available) {
+      return(matrix(NA_real_, nrow(weights), nrow(weights)))
+    }
+    return(weights %*% prepared$single_obs_cov %*% t(weights))
+  }
+
+  facets <- names(d_values)
+  facets <- facets[is.infinite(prepared$universe_sizes[facets])]
+  tables <- list()
+  for (facet in facets) {
+    contains <- .contains_facet(effects, facet)
+    if (all(contains | colSums(error_weights) == 0)) {
+      next
+    }
+    sizes_one <- d_values
+    sizes_one[[facet]] <- 1
+    multiplier_one <- .d_mean_multiplier(
+      prepared$single_obs, prepared$universe_sizes, sizes_one,
+      prepared$design$d_parents, object_of_measurement
+    )
+    decreasing_weights <- sweep(error_weights, 2, multiplier_one[effects] * contains, "*")
+    rest_weights <- sweep(error_weights, 2, multiplier[effects] * !contains, "*")
+    residual <- error_weights %*% prepared$latent_residual / prod(sizes_one)
+    decreasing <- (decreasing_weights %*% components + residual)[, 1]
+    rest <- (rest_weights %*% components)[, 1]
+    rows <- .equal_error_rows(
+      facet, decreasing, rest, decreasing_weights, rest_weights, combination_vcov
+    )
+    if (!is.null(rows) && !is.null(draws)) {
+      errors <- rows$quantity
+      size_draws <- (draws %*% t(decreasing_weights[errors, , drop = FALSE])) /
+        (draws %*% t(rest_weights[errors, , drop = FALSE]))
+      uses_component <- decreasing_weights[errors, , drop = FALSE] != 0 |
+        rest_weights[errors, , drop = FALSE] != 0
+      rows <- data.frame(
+        rows[c("facet", "quantity")],
+        .draw_table(
+          size_draws, prepared$level, .uses_two_levels(uses_component, prepared$without_sd)
+        )
+      )
+    }
+    tables[[facet]] <- rows
+  }
+  return(do.call(rbind, unname(tables)))
+}
+
+# A comparison needs only coefficients, derivatives, and any cut score.
+# With d_sizes = NULL the study repeats the observed pattern of scores.
+.evaluate_d_study <- function(prepared, d_sizes, comparison = FALSE) {
   g_study_result <- prepared$g_study_result
   universe_values <- prepared$universe_sizes
   object_of_measurement <- prepared$object_of_measurement
@@ -217,58 +324,68 @@
     )
     delta_weight <- NULL
   }
-  shown_names <- vapply(
-    prepared$facet_names, .facet_display, character(1),
-    facet_columns = g_study_result$facet_columns
-  )
-  facet_labels <- .d_facet_labels(
-    facet_status, universe_values, d_values, g_study_result$fixed_facets, shown_names
-  )
-
   residual_multiplier <- multiplier[colnames(prepared$single_obs)]
   if (!is.null(d_sizes)) {
     residual_multiplier <- 1 / prod(d_values)
   }
-  d_mean <- .d_mean_vc(prepared$single_obs - prepared$latent_residual, multiplier)
-  d_mean[1, ] <- d_mean[1, ] + prepared$latent_residual * residual_multiplier
+  d_mean <- prepared$single_obs
+  d_mean[1, ] <- (d_mean[1, ] - prepared$latent_residual) * multiplier[colnames(d_mean)] +
+    prepared$latent_residual * residual_multiplier
   d_mean_cov <- NULL
   d_mean_draws <- NULL
   if (!is.null(prepared$single_obs_draws)) {
     d_mean_draws <- sweep(prepared$single_obs_draws, 2, multiplier[colnames(d_mean)], "*")
     without_sd <- prepared$without_sd & multiplier[colnames(d_mean)] != 0
-    d_mean_cov <- .draw_vcov(d_mean_draws, without_sd)
+    if (!comparison) {
+      d_mean_cov <- .draw_vcov(d_mean_draws, without_sd)
+    }
   } else if (!is.null(prepared$single_obs_cov)) {
     d_mean_cov <- .d_mean_vcov(prepared$single_obs, prepared$single_obs_cov, multiplier)
   }
 
-  d_mean_results <- .component_table(
-    d_mean, d_mean_cov, "mean_score_estimate", prepared$effect_labels,
-    prepared$source_effects
-  )
-  if (is.null(d_sizes)) {
-    d_mean_results$divisor <- unname(1 / multiplier[d_mean_results$effect])
-    d_mean_results$delta_weight <- unname(delta_weight[d_mean_results$effect])
-  }
-  coefficient_results <- .g_coefficient(
-    d_mean, d_mean_cov, object_of_measurement, delta_weight
-  )
+  coefficients <- .g_coefficient_weights(d_mean, object_of_measurement, delta_weight)
+  coefficient_weights <- coefficients$weights
   # The derivatives of G and Phi in the single-observation components.
-  coefficient_weights <- .g_coefficient_weights(
-    d_mean, object_of_measurement, delta_weight
-  )$weights
   coefficient_gradients <- sweep(
     coefficient_weights[c("G", "Phi"), , drop = FALSE], 2, multiplier[colnames(d_mean)], "*"
   )
+  error_gradients <- sweep(
+    coefficient_weights[c("delta", "Delta"), , drop = FALSE], 2,
+    multiplier[colnames(d_mean)], "*"
+  )
   coefficient_draws <- NULL
-  if (!is.null(d_mean_draws)) {
-    d_mean_results <- .add_intervals(d_mean_results, d_mean_draws, prepared$level)
+  if (is.null(d_mean_draws)) {
+    coefficient_results <- .g_coefficient(coefficients, d_mean_cov)
+  } else {
     coefficient_draws <- .g_coefficient_draws(d_mean_draws, coefficient_weights)
+    coefficients_without_sd <- .coefficients_without_sd(coefficient_weights, without_sd)
     coefficient_results <- data.frame(
       quantity = colnames(coefficient_draws),
-      .draw_table(
-        coefficient_draws, prepared$level,
-        .coefficients_without_sd(coefficient_weights, without_sd)
-      )
+      .draw_table(coefficient_draws, prepared$level, coefficients_without_sd)
+    )
+  }
+
+  # tau and Delta as linear functions of the G-study components, for
+  # Phi(lambda).
+  cut_score_results <- NULL
+  mean_variance <- NULL
+  if (!is.null(prepared$cut_score)) {
+    component_names <- colnames(d_mean)
+    g_effects <- colnames(prepared$component_weights)
+    mean_score_weights <- multiplier[component_names] * prepared$component_weights
+    g_vcov <- NULL
+    if (prepared$se_available) {
+      g_vcov <- g_study_result$variance_component_vcov[g_effects, g_effects, drop = FALSE]
+    }
+    cut_score_results <- .cut_score_table(
+      prepared$cut_score, prepared$grand_mean,
+      g_study_result$variance_component[g_effects], g_vcov,
+      as.vector(coefficient_weights["tau", ] %*% mean_score_weights),
+      as.vector(coefficient_weights["Delta", ] %*% mean_score_weights),
+      prepared$mean_weights[g_effects]
+    )
+    mean_variance <- sum(
+      prepared$mean_weights[g_effects] * g_study_result$variance_component[g_effects]
     )
   }
   eap_note <- NULL
@@ -278,6 +395,54 @@
     )
     coefficient_results <- rbind(coefficient_results, eap_row)
     eap_note <- .eap_note(g_study_result, object_of_measurement)
+  }
+
+  if (comparison) {
+    return(list(
+      coefficient_results = coefficient_results,
+      coefficient_gradients = coefficient_gradients,
+      error_gradients = error_gradients,
+      coefficient_draws = coefficient_draws,
+      cut_score_results = cut_score_results
+    ))
+  }
+
+  shown_names <- vapply(
+    prepared$facet_names, .facet_display, character(1),
+    facet_columns = g_study_result$facet_columns
+  )
+  facet_labels <- .d_facet_labels(
+    facet_status, universe_values, d_values, g_study_result$fixed_facets, shown_names
+  )
+
+  d_mean_results <- .component_table(
+    d_mean, d_mean_cov, "mean_score_estimate", prepared$effect_labels,
+    prepared$source_effects
+  )
+  if (is.null(d_sizes)) {
+    d_mean_results$divisor <- unname(1 / multiplier[d_mean_results$effect])
+    d_mean_results$delta_weight <- unname(delta_weight[d_mean_results$effect])
+  }
+  if (is.null(d_mean_draws)) {
+    precision_results <- .precision_table(coefficient_results)
+  } else {
+    d_mean_results <- .add_intervals(d_mean_results, d_mean_draws, prepared$level)
+    precision_draws <- .precision_quantities(
+      coefficient_draws[, "tau"], coefficient_draws[, "delta"], coefficient_draws[, "Delta"]
+    )
+    precision_results <- data.frame(
+      quantity = .precision_names,
+      .draw_table(
+        precision_draws, prepared$level, .precision_without_sd(coefficients_without_sd)
+      )
+    )
+  }
+
+  equal_error_results <- NULL
+  if (!is.null(d_sizes)) {
+    equal_error_results <- .equal_error_sizes(
+      prepared, d_values, multiplier, coefficient_weights
+    )
   }
 
   result <- list(
@@ -295,6 +460,12 @@
     d_mean_results = d_mean_results,
     coefficient_results = coefficient_results,
     coefficient_gradients = coefficient_gradients,
+    error_gradients = error_gradients,
+    precision_results = precision_results,
+    equal_error_results = equal_error_results,
+    cut_score_results = cut_score_results,
+    grand_mean = prepared$grand_mean,
+    grand_mean_variance = mean_variance,
     universe_sizes = universe_values,
     d_sizes = d_values,
     facet_status = facet_status,
@@ -331,6 +502,8 @@
 #' @param d_sizes D-study sample sizes n', whole numbers named as in
 #'   `universe_sizes`, with `1 <= n' <= N'`. For a nested facet, n' is the
 #'   number of conditions in each level of the facets it is nested within.
+#'   `Inf`, for a facet with an infinite universe, gives the limit as its
+#'   number of conditions grows.
 #'   `NULL`, the default, repeats the G study: its sample sizes for balanced
 #'   data, and its pattern of scores for unbalanced data (see Unbalanced data).
 #' @param d_design The D-study design, a design string with the facets of the
@@ -342,6 +515,10 @@
 #'   in the composite, in the order of the variables or named by them. The
 #'   default is proportional to the number of conditions of each variable in
 #'   the D study (see Multivariate D studies).
+#' @param cut_score Optional numeric vector of cut scores for
+#'   \eqn{\Phi(\lambda)}, in score units. Use a univariate G study of
+#'   observed scores fitted by REML or ANOVA, or supply `grand_mean`
+#'   in [g_study_from_summary()].
 #'
 #' @section Coefficients:
 #' The output labels `tau`, `delta`, and `Delta` denote universe-score
@@ -356,9 +533,47 @@
 #' ranking persons. Phi is the dependability coefficient for absolute
 #' decisions, such as comparing scores with a cut score.
 #'
+#' @section Error SDs, ratios, and cut scores:
+#' `precision_results` reports relative and absolute error SDs in score
+#' units (logits for latent responses). For relative error the signal-noise
+#' ratio is \eqn{\tau / \delta = G / (1 - G)} and the error-tolerance ratio
+#' is \eqn{\sqrt{\delta / \tau}}{sqrt(delta / tau)}. For absolute error,
+#' replace \eqn{\delta} and G by \eqn{\Delta} and \eqn{\Phi}
+#' (Brennan, 2001, Sec. 2.5.1, Kane, 1996).
+#'
+#' For a cut score \eqn{\lambda}, let \eqn{T = \tau + (\mu - \lambda)^2}
+#' be the mean squared distance of universe scores from the cut score.
+#' The index of dependability (Brennan & Kane, 1977) and error-tolerance
+#' ratio are
+#' \deqn{\Phi(\lambda) = \frac{T}{T + \Delta}, \qquad
+#' E/T(\lambda) = \sqrt{\Delta / T}.}{
+#' Phi(lambda) = T / (T + Delta), E/T(lambda) = sqrt(Delta / T).}
+#' Following Brennan (2001, Eqs. 2.53 to 2.55), the estimate of
+#' \eqn{(\mu - \lambda)^2} is
+#' \eqn{(\bar X - \lambda)^2 - \hat\sigma^2(\bar X)}{(X-bar - lambda)^2 - Var(X-bar)}.
+#' The package uses the sample sizes of the G study because that study
+#' supplies the grand mean. Its sampling variance also enters the SEs.
+#' For unbalanced scores all universe sizes must be infinite.
+#' The corrected squared distance can be negative. If the resulting
+#' estimate of \eqn{T} is negative, both indices are `NA` with a warning.
+#'
+#' @section Limits and sizes of equal error:
+#' For a facet with an infinite universe, hold other sizes and composite
+#' weights fixed. Each error variance has the form \eqn{A + B/n'}, where
+#' \eqn{B/n'} comes from effects containing this facet. Use `n' = Inf` to
+#' obtain the limiting error variance \eqn{A} and the corresponding
+#' coefficients and SEs. The facet remains random.
+#'
+#' When both parts are positive they are equal at \eqn{n' = B/A}, where
+#' the error variance is twice its limit. This size need not be an integer.
+#' A near-zero estimate of A makes the ratio unstable. An error with no
+#' component outside the facet has no row in `equal_error_results`.
+#' For a composite, the size must be common to all variables. If an error
+#' variance reaches zero, its correlations and effective weights are undefined.
+#'
 #' @details
 #' A facet is random when N' is infinite, finite when `n' < N' < Inf`, and
-#' fixed in the D study when `n' = N'`. D-study effects are named as in
+#' fixed when `n' = N'` is finite. D-study effects are named as in
 #' [g_study_general()] (`pr:t`). Recoding to a more nested design adds each
 #' G-study component to the D-study effect that contains its facets and the
 #' facets they are nested within; `component_mapping` lists the sums.
@@ -408,9 +623,10 @@
 #' variable, the product of n' over the facets nested within the variables
 #' or, with the G-study pattern, the number of their distinct conditions in
 #' the data, and so are equal when every facet is linked. Any weights may
-#' be given, such as `c(1, -1)` for a difference score. The composite of
-#' each effect is computed from the estimates as computed and set to zero
-#' when below zero.
+#' be given, such as `c(1, -1)` for a difference score. Supply explicit
+#' `weights` when a facet nested within the variables has size `Inf`.
+#' The composite of each effect uses the original estimates. A negative
+#' composite variance is then set to zero.
 #' The effective weight of a variable is its share of the composite variance
 #' (Eq. 10.34).
 #'
@@ -453,6 +669,21 @@
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
 #'     `method = "bayes"`, the matrix of posterior draws of `tau`, `delta`,
 #'     `Delta`, `G`, and `Phi`, and the level of the credible intervals.}
+#'   \item{\code{precision_results}}{A data frame with estimates and standard
+#'     errors of the error SDs `sigma(delta)` and `sigma(Delta)`, the
+#'     signal-noise ratios `S/N(delta)` and `S/N(Delta)`, and the
+#'     error-tolerance ratios `E/T(delta)` and `E/T(Delta)`.}
+#'   \item{\code{equal_error_results}}{With `d_sizes`, a data frame with a
+#'     row for each facet with an infinite universe and for `delta` and
+#'     `Delta` (`quantity`): the n' of that facet at which the error variance
+#'     that decreases with it equals the rest (`estimate`), with its standard
+#'     error; `NULL` when no error variance has both parts.}
+#'   \item{\code{cut_score_results}, \code{grand_mean},
+#'     \code{grand_mean_variance}}{With `cut_score`, a data frame with a row
+#'     for each cut score: the estimate of \eqn{(\mu - \lambda)^2}
+#'     (`squared_difference`), `error_tolerance` for \eqn{E/T(\lambda)},
+#'     `Phi_lambda`, and their `se_` columns; the grand mean of the G-study
+#'     scores; and its error variance.}
 #'   \item{\code{single_obs_results}}{A data frame of single-observation
 #'     variance components and standard errors.}
 #'   \item{\code{d_mean_results}}{A data frame of mean-score variance
@@ -466,8 +697,9 @@
 #'     \code{d_mean_vcov}}{Covariance matrices for the corresponding component
 #'     estimates. `single_obs_vcov` and `d_mean_vcov` are `NULL` when
 #'     `se_available` is `FALSE`.}
-#'   \item{\code{coefficient_gradients}}{A matrix with the derivatives of G
-#'     and Phi with respect to the single-observation components.}
+#'   \item{\code{coefficient_gradients}, \code{error_gradients}}{Matrices
+#'     with the derivatives of G and Phi, and of `delta` and `Delta`, with
+#'     respect to the single-observation components.}
 #'   \item{Design information}{\code{g_design}, \code{d_design},
 #'     \code{object_of_measurement}, \code{component_mapping},
 #'     \code{universe_sizes}, \code{d_sizes}, \code{facet_status}, and
@@ -497,9 +729,12 @@
 #'     the credible intervals, `lower` and `upper`, the ANOVA estimates,
 #'     `anova_estimate`, and the medians under other priors, `lkj_2` and
 #'     `half_normal`.}
-#'   \item{\code{coefficient_gradients}}{A matrix with the derivatives of G
-#'     and Phi of the composite with respect to the variances and covariances
-#'     estimated in the G study.}
+#'   \item{\code{coefficient_gradients}, \code{error_gradients}}{Matrices
+#'     with the derivatives of G and Phi, and of `delta` and `Delta`, of the
+#'     composite with respect to the variances and covariances estimated in
+#'     the G study.}
+#'   \item{\code{equal_error_results}}{The sizes of equal error of the
+#'     composite, as for a G study without variables.}
 #'   \item{\code{composite_components}}{A data frame with the composite of
 #'     each effect and its standard error.}
 #'   \item{\code{effective_weights}}{A data frame with the weight of each
@@ -535,9 +770,15 @@
 #' @references
 #' Brennan, R. L. (2001). *Generalizability theory*. Springer.
 #'
+#' Brennan, R. L., & Kane, M. T. (1977). An index of dependability for
+#' mastery tests. *Journal of Educational Measurement, 14*(3), 277-289.
+#'
 #' Choi, J. (2013). *Advances in combining generalizability theory and item
 #' response theory* (Doctoral dissertation, University of California,
 #' Berkeley). <https://escholarship.org/uc/item/7qv174cb>
+#'
+#' Kane, M. T. (1996). The precision of measurements. *Applied Measurement in
+#' Education, 9*(4), 355-379.
 #'
 #' @seealso [compare_d_studies_general()] for several sets of sizes;
 #'   [conditional_sem()] for the standard error of measurement of each person.
@@ -548,6 +789,12 @@
 #' d_study_general(
 #'   g_pi, object_of_measurement = "p", universe_sizes = c(i = Inf), d_sizes = c(i = 12)
 #' )
+#'
+#' # Cut scores from Table 2.12.
+#' d_study_general(
+#'   g_pi, object_of_measurement = "p", universe_sizes = c(i = Inf), d_sizes = c(i = 12),
+#'   cut_score = c(.6, .7, .8)
+#' )$cut_score_results
 #'
 #' # p x i with missing scores (Table 7.7), and the D study that repeats the
 #' # G-study pattern (Sec. 7.2.4).
@@ -563,6 +810,12 @@
 #' d_study_general(
 #'   g_pio, object_of_measurement = "p",
 #'   universe_sizes = c(i = Inf, o = Inf), d_sizes = c(i = 4, o = 2)
+#' )
+#'
+#' # Limits as the number of items grows, with two occasions.
+#' d_study_general(
+#'   g_pio, object_of_measurement = "p",
+#'   universe_sizes = c(i = Inf, o = Inf), d_sizes = c(i = Inf, o = 2)
 #' )
 #'
 #' # The same sample sizes with different items on each occasion, p x (i:o)
@@ -622,8 +875,10 @@
 #'
 #' @export
 d_study_general <- function(g_study_result, object_of_measurement, universe_sizes,
-                            d_sizes = NULL, d_design = NULL, weights = NULL) {
+                            d_sizes = NULL, d_design = NULL, weights = NULL,
+                            cut_score = NULL) {
   if (inherits(g_study_result, "g_study_multivariate")) {
+    .check_cut_score_variables(cut_score)
     result <- .multivariate_d_study(
       g_study_result, object_of_measurement, universe_sizes, d_sizes, d_design, weights
     )
@@ -636,7 +891,9 @@ d_study_general <- function(g_study_result, object_of_measurement, universe_size
       call. = FALSE
     )
   }
-  prepared <- .prepare_d_study(g_study_result, object_of_measurement, universe_sizes, d_design)
+  prepared <- .prepare_d_study(
+    g_study_result, object_of_measurement, universe_sizes, d_design, cut_score
+  )
   if (is.null(d_sizes) && g_study_result$balanced) {
     d_sizes <- g_study_result$sample_sizes[prepared$facet_names]
     exceeds_universe <- d_sizes > prepared$universe_sizes[names(d_sizes)]
@@ -669,6 +926,17 @@ print.d_study_general <- function(x, ..., digits = 7) {
   return(invisible(x))
 }
 
+# A cut score needs the grand mean of one score.
+.check_cut_score_variables <- function(cut_score) {
+  if (!is.null(cut_score)) {
+    stop(
+      "cut_score needs a G study without variables.",
+      call. = FALSE
+    )
+  }
+  return(invisible(NULL))
+}
+
 # The printed D-study tables, after a note when standard errors are
 # unavailable.
 .print_d_study_tables <- function(x, digits) {
@@ -690,6 +958,22 @@ print.d_study_general <- function(x, ..., digits = 7) {
   cat("\n")
   cat("G coefficient and dependability:\n")
   print(x$coefficient_results, digits = digits, row.names = FALSE)
+
+  cat("\nError SDs (see $precision_results for ratios):\n")
+  error_sds <- x$precision_results$quantity %in% c("sigma(delta)", "sigma(Delta)")
+  print(x$precision_results[error_sds, ], digits = digits, row.names = FALSE)
+  if (!is.null(x$equal_error_results)) {
+    cat("\nFacet sizes at which error variance is twice its limit:\n")
+    print(x$equal_error_results, digits = digits, row.names = FALSE)
+  }
+
+  if (!is.null(x$cut_score_results)) {
+    cat("\n")
+    cat("Dependability for cut scores (grand mean ", format(x$grand_mean, digits = digits),
+        ", with error variance ", format(x$grand_mean_variance, digits = digits),
+        "):\n", sep = "")
+    print(x$cut_score_results, digits = digits, row.names = FALSE)
+  }
   if (!is.null(x$coefficient_draws)) {
     .print_posterior_note(x$level)
   }

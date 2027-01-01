@@ -182,10 +182,14 @@
 # levels of each facet, per level of the facets it is nested within (a range
 # for unequal numbers), and, with missing scores, the number of scores
 # observed out of the cells of the design.
-.sample_size_lines <- function(observed_design, parents, facet_columns) {
+.sample_size_lines <- function(observed_design, parents, facet_columns, sample_sizes = NULL) {
   parts <- character(0)
   for (facet in names(parents)) {
-    counts <- .levels_per_parent_cell(observed_design, facet, parents[[facet]])
+    counts <- if (is.null(observed_design)) {
+      sample_sizes[[facet]]
+    } else {
+      .levels_per_parent_cell(observed_design, facet, parents[[facet]])
+    }
     size <- if (min(counts) == max(counts)) {
       min(counts)
     } else {
@@ -196,6 +200,9 @@
   }
   result <- paste0("Sample sizes: ", paste(parts, collapse = "; "))
 
+  if (is.null(observed_design)) {
+    return(result)
+  }
   n_cells <- .n_design_cells(observed_design, parents)
   if (nrow(observed_design) < n_cells) {
     result <- c(
@@ -413,6 +420,12 @@
 #' The fixed facets keep their observed conditions in every D study. To fix a
 #' facet only in the D study, leave it random here and set its sample size
 #' equal to its universe size in [d_study_general()].
+#'
+#' REML for continuous scores is by [lme4::lmer()]. A design with 15 or more
+#' variance components, the number of persons crossed with three facets, is
+#' fitted by `glmmTMB::glmmTMB()` when the glmmTMB package is installed: it
+#' computes the gradient of the REML criterion, which shortens the search and
+#' the computation of the standard errors as the number of components grows.
 #'
 #' @section ANOVA estimates:
 #' With `method = "anova"`, the variance components solve the expected mean
@@ -877,7 +890,7 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
   bayes_settings <- NULL
   if (method != "anova") {
     formula <- .lmer_formula(
-      "score", design$lmer_terms[design$random_effects], design$lmer_terms[fixed_effects]
+      design$lmer_terms[design$random_effects], design$lmer_terms[fixed_effects]
     )
     model_data <- dat_for_lmer
     names(model_data) <- c("score", unname(design$model_names[names(design$facet_columns)]))
@@ -1022,7 +1035,15 @@ print.g_study_general <- function(x, ..., digits = 7) {
     facet_labels <- vapply(facets, .facet_display, character(1), facet_columns = x$facet_columns)
     cat("Facets: ", paste(facet_labels, collapse = ", "), "\n", sep = "")
   }
-  cat(.sample_size_lines(x$observed_design, x$parents, x$facet_columns), sep = "\n")
+  cat(.sample_size_lines(x$observed_design, x$parents, x$facet_columns, x$sample_sizes), sep = "\n")
+  if (!is.null(x$source)) {
+    source_lines <- c(
+      mean_squares = "From mean squares and sample sizes.",
+      variance_components = "From variance components and sample sizes.",
+      assumed = "Planned G study with assumed components and expected mean squares."
+    )
+    cat(source_lines[[x$source]], "\n", sep = "")
+  }
   cat("\n")
   .print_estimation(x, digits)
   cat("\n")

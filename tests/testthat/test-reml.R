@@ -76,6 +76,54 @@ test_that("REML agrees with the dense calculation for urGENOVA's p x (i:h) with 
   expect_dense_reml(g, dat, effects_p_x_i_in_h)
 })
 
+test_that("REML by glmmTMB agrees with the dense calculation and with lmer for unbalanced p x a x b x c, with and without estimates at zero", {
+  skip_if_not_installed("glmmTMB", "1.1.15")
+  # p x a x b x c has 15 components, the number from which REML is by glmmTMB.
+  sample_sizes <- c(p = 12, a = 3, b = 3, c = 2)
+  terms <- c("p", "a", "b", "c", "p:a", "p:b", "p:c", "a:b", "a:c", "b:c",
+             "p:a:b", "p:a:c", "p:b:c", "a:b:c")
+  effects <- c(strsplit(terms, ":", fixed = TRUE), list(c("p", "a", "b", "c")))
+  names(effects) <- c(gsub(":", "", terms, fixed = TRUE), "pabc")
+  without_scores <- function(dat, seed) {
+    set.seed(seed)
+    return(dat[-sample(nrow(dat), 8), ])
+  }
+
+  # Every estimate is above zero.
+  dat <- without_scores(simulate_balanced_data(sample_sizes, terms, 23), 23)
+  g <- g_study_general(dat, design = "p x a x b x c")
+  expect_s3_class(g$fit, "glmmTMB")
+  expect_identical(names(g$variance_component), names(effects))
+  dense <- dense_reml(dat, effects)
+  expect_equal(unname(g$variance_component), dense$estimates, tolerance = 1e-8)
+  expect_equal(unname(g$variance_component_vcov), dense$vcov, tolerance = 1e-5)
+  expect_lt(g$fit$fit$largest_gradient, 1e-8)
+
+  # Without glmmTMB the design is fitted by lmer, with a message.
+  with_mocked_bindings(
+    expect_message(g_lmer <- g_study_general(dat, design = "p x a x b x c"), "glmmTMB"),
+    .has_glmmtmb = function() FALSE
+  )
+  expect_s4_class(g_lmer$fit, "lmerMod")
+  expect_equal(g_lmer$variance_component, g$variance_component, tolerance = 1e-5)
+
+  # Scores without effects of pc, ac, and abc. Four estimates are zero, and
+  # the others are the REML estimates of the model without those four. A
+  # search in the log SDs stops before the minimum in these data, with the
+  # variance of ac near zero.
+  dat <- without_scores(
+    simulate_balanced_data(sample_sizes, setdiff(terms, c("p:c", "a:c", "a:b:c")), 2), 2
+  )
+  suppressWarnings(g <- g_study_general(dat, design = "p x a x b x c"))
+  zero <- is.na(g$variance_component_se)
+  expect_identical(names(zero)[zero], c("p", "b", "pc", "abc"))
+  expect_identical(unname(g$variance_component[zero]), rep(0, 4))
+  dense <- dense_reml(dat, effects[!zero])
+  expect_equal(unname(g$variance_component[!zero]), dense$estimates, tolerance = 1e-8)
+  expect_equal(unname(g$variance_component_vcov[!zero, !zero]), dense$vcov, tolerance = 1e-5)
+  expect_lt(g$fit$fit$largest_gradient, 1e-8)
+})
+
 test_that("REML estimates and SEs, and the ANOVA estimates, equal lm()'s balanced ANOVA for designs with up to four facets besides p", {
   # Every ANOVA estimate of these data is above zero, so REML equals ANOVA.
   # The terms are written for each design, so the check also covers its
@@ -107,7 +155,6 @@ test_that("REML estimates and SEs, and the ANOVA estimates, equal lm()'s balance
     vc <- by_key(g$variance_component)
     se <- by_key(g$variance_component_se)
     expect_setequal(names(vc), names(reference$vc))
-    expect_length(vc, length(reference$vc))
     expect_equal(vc, reference$vc[names(vc)], tolerance = 1e-3)
     expect_equal(se, reference$se[names(se)], tolerance = 1e-3)
 

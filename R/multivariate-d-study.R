@@ -52,10 +52,7 @@
     result[, facet] <- value[variable_levels]
   }
   for (level in variable_levels) {
-    .check_size_vector(
-      .matrix_row(result, level), argument_name, facet_names,
-      allow_inf = argument_name == "universe_sizes"
-    )
+    .check_size_vector(.matrix_row(result, level), argument_name, facet_names)
   }
   return(result)
 }
@@ -138,7 +135,7 @@
 # one-row matrix. Row r of `component_weights` holds the coefficients of
 # component r in the G-study estimates.
 .multivariate_coefficients <- function(d_mean, object_of_measurement, component_weights,
-                                       g_study_result, label, delta_weight = NULL,
+                                       g_study_result, label, delta_weight,
                                        Delta_weight = NULL) {
   coefficients <- .g_coefficient_weights(
     d_mean, object_of_measurement, delta_weight, Delta_weight
@@ -315,7 +312,7 @@
 # The D study of a G study with variables. Without d_sizes, a G study of
 # unbalanced data gives the D study that repeats its pattern of scores.
 .multivariate_d_study <- function(g_study_result, object_of_measurement, universe_sizes,
-                                  d_sizes, d_design, weights) {
+                                  d_sizes, d_design, weights, comparison = FALSE) {
   variable <- g_study_result$variable_facet
   variable_levels <- g_study_result$variable_levels
   n_variables <- length(variable_levels)
@@ -401,45 +398,66 @@
     for (facet in independent_facets) {
       n_conditions <- n_conditions * d_values[, facet]
     }
+    if (is.null(weights) && any(is.infinite(n_conditions))) {
+      stop(
+        "Give weights: by default they are proportional to the number of ",
+        "conditions of each variable, and a facet nested within ",
+        facet_columns[[variable]], " has n' = Inf.",
+        call. = FALSE
+      )
+    }
     weights <- .composite_weights(weights, n_conditions, variable_levels)
 
-    # Variances: the D study of each variable. Covariances: the D study of
-    # the linked facets, from the G-study effects whose facets stay linked.
-    variance_maps <- lapply(variable_levels, function(level) {
-      return(.d_mean_map(
-        g_effects, d_within_parents, .matrix_row(universe_values, level),
-        .matrix_row(d_values, level), object_of_measurement
-      ))
-    })
-    d_effects <- rownames(variance_maps[[1]]$map)
+    # The mean-score matrices at the sizes in `sizes`, a row for each
+    # variable. Variances: the D study of each variable. Covariances: the
+    # D study of the linked facets, from the G-study effects whose facets stay
+    # linked. Each element is a linear combination of the G-study estimates.
     linked_sizes <- setdiff(linked_facets, object_of_measurement)
-    covariance_map <- .d_mean_map(
-      .effects_within(g_linked_effects, linked_facets), design$d_parents[linked_facets],
-      .matrix_row(universe_values, 1)[linked_sizes], .matrix_row(d_values, 1)[linked_sizes],
-      object_of_measurement
-    )
-    d_linked_effects <- rownames(covariance_map$map)
-
-    # Each element of the mean-score matrices as a linear combination of the
-    # G-study estimates.
-    index <- .element_index(d_effects, d_linked_effects, n_variables)
-    keys <- rownames(index)
-    element_weights <- matrix(
-      0, length(keys), length(estimate_keys), dimnames = list(keys, estimate_keys)
-    )
-    for (row in seq_along(keys)) {
-      effect <- index$effect[[row]]
-      j <- index$j[[row]]
-      k <- index$k[[row]]
-      if (j == k) {
-        sources <- .element_key(g_effects, j, j)
-        element_weights[row, sources] <- variance_maps[[j]]$map[effect, g_effects]
-      } else {
-        map_sources <- colnames(covariance_map$map)
-        sources <- .element_key(map_sources, j, k)
-        element_weights[row, sources] <- covariance_map$map[effect, map_sources]
+    mean_score_maps <- function(sizes) {
+      variance_maps <- lapply(variable_levels, function(level) {
+        return(.d_mean_map(
+          g_effects, d_within_parents, .matrix_row(universe_values, level),
+          .matrix_row(sizes, level), object_of_measurement
+        ))
+      })
+      covariance_map <- .d_mean_map(
+        .effects_within(g_linked_effects, linked_facets), design$d_parents[linked_facets],
+        .matrix_row(universe_values, 1)[linked_sizes], .matrix_row(sizes, 1)[linked_sizes],
+        object_of_measurement
+      )
+      index <- .element_index(
+        rownames(variance_maps[[1]]$map), rownames(covariance_map$map), n_variables
+      )
+      keys <- rownames(index)
+      element_weights <- matrix(
+        0, length(keys), length(estimate_keys), dimnames = list(keys, estimate_keys)
+      )
+      for (row in seq_along(keys)) {
+        effect <- index$effect[[row]]
+        j <- index$j[[row]]
+        k <- index$k[[row]]
+        if (j == k) {
+          sources <- .element_key(g_effects, j, j)
+          element_weights[row, sources] <- variance_maps[[j]]$map[effect, g_effects]
+        } else {
+          map_sources <- colnames(covariance_map$map)
+          sources <- .element_key(map_sources, j, k)
+          element_weights[row, sources] <- covariance_map$map[effect, map_sources]
+        }
       }
+      return(list(
+        variance_maps = variance_maps, covariance_map = covariance_map, index = index,
+        element_weights = element_weights
+      ))
     }
+    maps_d <- mean_score_maps(d_values)
+    variance_maps <- maps_d$variance_maps
+    covariance_map <- maps_d$covariance_map
+    d_effects <- rownames(variance_maps[[1]]$map)
+    d_linked_effects <- rownames(covariance_map$map)
+    index <- maps_d$index
+    keys <- rownames(index)
+    element_weights <- maps_d$element_weights
 
     # Relative error: the effects that contain the object of measurement,
     # other than its own.
@@ -580,6 +598,74 @@
   )$weights
   coefficient_gradients <- composite_coefficient_weights[c("G", "Phi"), , drop = FALSE] %*%
     composite_estimate_weights
+  error_gradients <- composite_coefficient_weights[c("delta", "Delta"), , drop = FALSE] %*%
+    composite_estimate_weights
+
+  # The sizes of equal error of the composite (see .equal_error_rows()), for
+  # each facet with an infinite universe of generalization and one size for
+  # every variable. The components that contain a facet are those of the
+  # D study with n' = 1 of that facet.
+  equal_error_results <- NULL
+  equal_error_maps <- list()
+  error_rows <- list(delta = rownames(relative_weights), Delta = error_effects)
+  if (!pattern && !comparison) {
+    composite_rows <- rbind(composite_weights, relative_weights)
+    sum_rows <- function(values, keep) {
+      result <- vapply(
+        error_rows, function(rows) sum(values[rows[keep]]), numeric(1)
+      )
+      return(result)
+    }
+    sum_weight_rows <- function(weights, keep) {
+      result <- t(vapply(
+        error_rows,
+        function(rows) colSums(weights[rows[keep], , drop = FALSE]),
+        numeric(ncol(weights))
+      ))
+      return(result)
+    }
+    tables <- list()
+    for (facet in facet_names) {
+      one_size <- length(unique(d_values[, facet])) == 1L
+      if (!one_size || any(is.finite(universe_values[, facet]))) {
+        next
+      }
+      contains <- .contains_facet(error_effects, facet)
+      if (all(contains)) {
+        next
+      }
+      # For finite n', multiply the affected rows by n' to recover their
+      # weights at one condition. Only a limit loses this information.
+      n <- d_values[1, facet]
+      if (is.finite(n)) {
+        weights_one <- composite_estimate_weights
+        for (rows in error_rows) {
+          affected <- rows[contains]
+          weights_one[affected, ] <- n * weights_one[affected, , drop = FALSE]
+        }
+      } else {
+        sizes_one <- d_values
+        sizes_one[, facet] <- 1
+        weights_one <- composite_rows %*% mean_score_maps(sizes_one)$element_weights
+      }
+      composite_one <- .bounded_composites(
+        matrix(
+          weights_one %*% estimates, 1, dimnames = list(NULL, rownames(weights_one))
+        ),
+        nested_effects
+      )
+      equal_error_maps[[facet]] <- list(weights_one = weights_one, contains = contains)
+      tables[[facet]] <- .equal_error_rows(
+        facet,
+        sum_rows(composite_one[1, ], contains),
+        sum_rows(composite_mean[1, ], !contains),
+        sum_weight_rows(weights_one, contains),
+        sum_weight_rows(composite_estimate_weights, !contains),
+        function(weights) .combination_vcov(g_study_result, weights)
+      )
+    }
+    equal_error_results <- do.call(rbind, unname(tables))
+  }
 
   # The share of each variable in w'Sigma w (Brennan 2001, Eq. 10.34).
   effective_weights <- data.frame(variable = variable_levels, weight = unname(weights))
@@ -636,6 +722,8 @@
     composite_components = composite_components,
     composite_results = composite_results,
     coefficient_gradients = coefficient_gradients,
+    error_gradients = error_gradients,
+    equal_error_results = equal_error_results,
     effective_weights = effective_weights
   )
   class(result) <- "d_study_multivariate"
@@ -653,13 +741,15 @@
     composite_weights = composite_estimate_weights,
     composite_delta_weight = composite_delta_weight,
     composite_Delta_weight = composite_Delta_weight,
-    nested_effects = nested_effects
+    nested_effects = nested_effects,
+    error_rows = error_rows,
+    equal_error = equal_error_maps
   )
   anova <- NULL
   if (!is.null(g_study_result$anova_study)) {
     anova <- suppressWarnings(.multivariate_d_study(
       g_study_result$anova_study, object_of_measurement, universe_sizes, d_sizes,
-      d_design, weights
+      d_design, weights, comparison = TRUE
     ))
   }
   return(.multivariate_d_study_draws(result, g_study_result, maps, anova))
@@ -732,6 +822,10 @@ print.d_study_multivariate <- function(x, ..., digits = 5) {
       paste0(x$variable_levels, " = ", format(x$weights, digits = digits), collapse = ", "),
       ":\n", sep = "")
   print(x$composite_results[coefficient_columns], digits = digits, row.names = FALSE)
+  if (!is.null(x$equal_error_results)) {
+    cat("\nFacet sizes at which composite error variance is twice its limit:\n")
+    print(x$equal_error_results, digits = digits, row.names = FALSE)
+  }
 
   cat("\nEffective weights, the share of each variable in the composite:\n")
   print(

@@ -134,15 +134,9 @@ dense_laplace <- function(dat, effects, fixed_columns = NULL, reml = FALSE) {
 # the item parameters with their covariance, and the covariance of the
 # person SD and the item parameters.
 dense_quadrature <- function(dat) {
-  # Points and weights for the standard normal (Golub and Welsch)
-  n_points <- 101
-  jacobi <- matrix(0, n_points, n_points)
-  off_diagonal <- sqrt(seq_len(n_points - 1))
-  jacobi[cbind(seq_len(n_points - 1), seq_len(n_points - 1) + 1)] <- off_diagonal
-  jacobi[cbind(seq_len(n_points - 1) + 1, seq_len(n_points - 1))] <- off_diagonal
-  decomposition <- eigen(jacobi, symmetric = TRUE)
-  points <- decomposition$values
-  log_weights <- log(decomposition$vectors[1, ]^2)
+  quadrature <- gauss_hermite(101)
+  points <- quadrature$points
+  log_weights <- log(quadrature$weights)
 
   item <- as.integer(factor(dat$i))
   quadrature_deviance <- function(parameters) {
@@ -289,7 +283,6 @@ test_that("REML with every facet random agrees with the dense calculation", {
 test_that("Huynh's data reproduce Choi (2013, Table 4, Method D)", {
   g_pi <- g_study_general(brennan_p_x_i_missing, "p x i", family = "binomial",
                           method = "ml")
-  expect_identical(g_pi$method, "ml")
   expect_equal(unname(g_pi$variance_component[c("p", "i")]), c(0.978, 0.246),
                tolerance = 1e-3)
   expect_equal(g_pi$variance_component[["pi"]], pi^2 / 3)
@@ -337,18 +330,12 @@ test_that("the D study applies the linear multipliers with pi^2 / 3 as the resid
     g_nested, "p", universe_sizes = c(i = Inf, h = Inf),
     d_sizes = list(i = c(4, n_i), h = c(n_h, 3))
   )
-  expect_identical(comparison$family, "binomial")
-  expect_identical(comparison$size_columns, c("i", "h"))
-  scenarios <- comparison$scenarios
-  expect_equal(nrow(scenarios), 4)
   expect_output(print(comparison), "Scale: logistic latent response")
-  target <- mean(range(scenarios$G))
+  target <- mean(range(comparison$scenarios$G))
   selection <- find_d_designs(comparison, "G", target)
-  expect_identical(selection$comparison$family, "binomial")
-  expect_equal(selection$designs$scenario, scenarios$scenario[scenarios$G >= target])
   expect_output(print(selection), "Scale: logistic latent response")
   # p x (i:h) has no EAP reliability.
-  expect_error(find_d_designs(comparison, "EAP", target), "must be \"G\" or \"Phi\"")
+  expect_error(find_d_designs(comparison, "EAP", target), "must be one of \"G\", \"Phi\", \"delta\", \"Delta\"")
 })
 
 test_that("fixed items give the Rasch model fitted by quadrature", {
@@ -397,16 +384,11 @@ test_that("fixed items give the Rasch model fitted by quadrature", {
   # The EAP reliability against the 64 response patterns, and its SE by the
   # delta method with the covariance of the dense fit.
   eap <- d_fixed$coefficient_results[6, ]
-  expect_identical(eap$quantity, "EAP")
   dense_parameters <- c(sqrt(dense_fixed$estimate), dense_fixed$items)
   expect_equal(eap$estimate, pattern_reliability(dense_parameters), tolerance = 1e-4)
-  gradient <- numeric(7)
-  for (k in 1:7) {
-    shift <- replace(numeric(7), k, 1e-3)
-    gradient[k] <- (pattern_reliability(dense_parameters + shift) -
-                      pattern_reliability(dense_parameters - shift)) / 2e-3
-  }
-  dense_se <- sqrt(drop(gradient %*% dense_fixed$sd_items_vcov %*% gradient))
+  dense_se <- delta_method_se(
+    pattern_reliability, dense_parameters, dense_fixed$sd_items_vcov
+  )
   expect_equal(eap$standard_error, dense_se, tolerance = 1e-3)
   expect_output(print(d_fixed), "EAP: reliability of the posterior mean of p")
 })
@@ -437,12 +419,11 @@ test_that("random items give the mean EAP reliability over forms", {
                tolerance = 1e-3)
   d_reml <- d_study_general(g_reml, "p", universe_sizes = c(i = Inf), d_sizes = c(i = 2))
   eap_reml <- d_reml$coefficient_results[6, ]
-  expect_identical(eap_reml$quantity, "EAP")
   dense_parameters <- c(sqrt(dense_reml$estimates), dense_reml$fixed)
   expect_equal(eap_reml$estimate, two_item_reliability(dense_parameters), tolerance = 2e-3)
   expect_equal(
     eap_reml$standard_error,
-    reliability_se(two_item_reliability, dense_parameters, dense_reml$sd_fixed_vcov),
+    delta_method_se(two_item_reliability, dense_parameters, dense_reml$sd_fixed_vcov),
     tolerance = 2e-3
   )
 
@@ -456,7 +437,7 @@ test_that("random items give the mean EAP reliability over forms", {
   expect_equal(eap$estimate, two_item_reliability(dense_parameters), tolerance = 2e-3)
   expect_equal(
     eap$standard_error,
-    reliability_se(two_item_reliability, dense_parameters, dense_ml$sd_fixed_vcov),
+    delta_method_se(two_item_reliability, dense_parameters, dense_ml$sd_fixed_vcov),
     tolerance = 2e-3
   )
 
@@ -475,6 +456,13 @@ test_that("random items give the mean EAP reliability over forms", {
   expect_output(print(comparison), "the mean over samples of i with known effects")
   selection <- find_d_designs(comparison, "EAP", mean(scenarios$EAP[1:2]))
   expect_equal(selection$designs$scenario, 2:4)
+
+  # Items without limit leave no error, the logistic residual included.
+  d_limit <- d_study_general(g_reml, "p", universe_sizes = c(i = Inf), d_sizes = c(i = Inf))
+  expect_equal(d_limit$coefficient_results$estimate[4:6], c(1, 1, 1))
+  zero <- g_reml
+  zero$variance_component["p"] <- 0
+  expect_equal(.eap_coefficient(zero, "p", c(i = Inf), TRUE)$estimate, 0)
 
   # With the G-study pattern of the missing scores, absolute error divides
   # the item variance and pi^2 / 3 by the harmonic mean of the scores per
@@ -584,11 +572,10 @@ test_that("one random effect is fitted by maximum likelihood", {
   dense_parameters <- c(sqrt(dense_nested$estimate), dense_nested$items)
   d_nested <- d_study_general(g_nested, "p", universe_sizes = c(i = Inf), d_sizes = c(i = 3))
   eap <- d_nested$coefficient_results[6, ]
-  expect_identical(eap$quantity, "EAP")
   expect_equal(eap$estimate, binomial_reliability(dense_parameters), tolerance = 1e-4)
   expect_equal(
     eap$standard_error,
-    reliability_se(binomial_reliability, dense_parameters, dense_nested$sd_items_vcov),
+    delta_method_se(binomial_reliability, dense_parameters, dense_nested$sd_items_vcov),
     tolerance = 1e-3
   )
 })

@@ -139,12 +139,8 @@
 
 # The nesting indices of an effect are the facets its members are nested
 # within; the other facets are its primary indices (Brennan 2001, p. 62).
-.nesting_indices <- function(members, parents) {
-  return(members[members %in% unlist(parents[members])])
-}
-
 .primary_indices <- function(members, parents) {
-  return(setdiff(members, .nesting_indices(members, parents)))
+  return(setdiff(members, unlist(parents[members])))
 }
 
 # A primary index is at level 0, and a nesting index one level above the

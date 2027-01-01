@@ -36,13 +36,9 @@
   return(.factor_values(scaled * exp(theta[seq_len(size)]) / sqrt(rowSums(scaled^2))))
 }
 
-# The covariance matrix of a term from glmmTMB's parameters, and the inverse.
+# The covariance matrix of a term from glmmTMB's parameters.
 .unstructured_matrix <- function(theta) {
   return(tcrossprod(.factor_matrix(.theta_factor(theta))))
-}
-
-.unstructured_theta <- function(covariance) {
-  return(.factor_theta(.factor_values(t(chol(covariance)))))
 }
 
 # The gradient in the elements of F, in the order of `values`, from the
@@ -370,21 +366,13 @@
     return(2 * as.vector(fit$obj$gr(full_par))[is_free])
   }
 
-  # The derivatives of the elements in those parameters, by central
-  # differences.
-  free <- which(is_free)
-  step <- 1e-5
-  jacobian <- matrix(0, nrow(index), length(free))
-  for (column in seq_along(free)) {
-    above <- par
-    below <- par
-    above[free[[column]]] <- above[free[[column]]] + step
-    below[free[[column]]] <- below[free[[column]]] - step
-    jacobian[, column] <- (
-      .reml_elements(above, model, index, residual_variance) -
-        .reml_elements(below, model, index, residual_variance)
-    ) / (2 * step)
+  # The derivatives of the elements in those parameters.
+  elements_of <- function(free_par) {
+    full_par <- par
+    full_par[is_free] <- free_par
+    return(.reml_elements(full_par, model, index, residual_variance))
   }
+  jacobian <- numDeriv::jacobian(elements_of, par[is_free])
 
   keys <- rownames(index)
   vcov <- matrix(NA_real_, length(keys), length(keys), dimnames = list(keys, keys))

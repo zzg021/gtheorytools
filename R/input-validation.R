@@ -21,7 +21,9 @@
   ))
 }
 
-.check_size_vector <- function(value, argument_name, facet_names, allow_inf) {
+# Universe sizes and D-study sample sizes are whole numbers or Inf. A D-study
+# size of Inf gives the limit as the number of conditions grows.
+.check_size_vector <- function(value, argument_name, facet_names) {
   values <- unlist(value)
 
   if (!is.numeric(values) || length(values) != length(facet_names) ||
@@ -38,21 +40,13 @@
     stop(argument_name, " must not contain missing values.", call. = FALSE)
   }
 
-  if (!allow_inf && any(!is.finite(values))) {
-    stop(argument_name, " values must be finite.", call. = FALSE)
-  }
-
   if (any(values < 1)) {
     stop(argument_name, " values must be at least 1.", call. = FALSE)
   }
 
   finite_values <- values[is.finite(values)]
   if (any(finite_values != round(finite_values))) {
-    stop(
-      argument_name, " values must be whole numbers",
-      if (allow_inf) " (or Inf)" else "", ".",
-      call. = FALSE
-    )
+    stop(argument_name, " values must be whole numbers or Inf.", call. = FALSE)
   }
 
   return(values)

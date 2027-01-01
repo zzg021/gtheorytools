@@ -14,16 +14,19 @@
 }
 \arguments{
 \item{x}{The object returned by \code{\link[=compare_d_studies]{compare_d_studies()}},
-\code{\link[=compare_d_studies_general]{compare_d_studies_general()}}, or \code{\link[=find_d_designs]{find_d_designs()}}.}
+\code{\link[=compare_d_studies_general]{compare_d_studies_general()}}, \code{\link[=combine_d_studies]{combine_d_studies()}}, or
+\code{\link[=find_d_designs]{find_d_designs()}}.}
 
-\item{quantity}{\code{"G"}, \code{"Phi"}, \code{"EAP"} for a comparison that reports it,
-\code{"delta"}, or \code{"Delta"}.}
+\item{quantity}{\code{"G"}, \code{"Phi"}, \code{"EAP"} or \code{"Phi_lambda"} for a comparison
+that reports it, \code{"delta"}, or \code{"Delta"}.}
 
 \item{facet}{The size column on the horizontal axis. By default, the first
 whose sizes vary.}
 
 \item{by}{The size column with a line for each of its sizes. By default,
-the next whose sizes vary.}
+the next whose sizes vary. For a combined comparison, \code{"set"} gives a
+line for each set of D studies, the default when one facet varies; with
+more, the sets are panels.}
 
 \item{...}{Not used.}
 }
@@ -41,15 +44,16 @@ list of \code{d_sizes} does, the estimates are plotted against the sizes of
 size increases and each with its own line type and point shape, and a
 panel for each combination of sizes of the other facets. Otherwise one
 line joins the D studies in their order, each labeled with its sizes. With
-variables, the plot shows the composite.
+variables, the plot shows the composite. A D study with \code{Inf} for \code{facet}
+is the limit of its line and is drawn as a thin horizontal line.
 
 For \code{quantity = "delta"} or \code{"Delta"}, the plot shows the SD of relative
 or absolute error, sigma(delta) or sigma(Delta), in the units of the
 scores.
 
 For a selection from \code{\link[=find_d_designs]{find_d_designs()}}, the plot shows the selected
-coefficient with the target as a labeled dashed line and filled points for the
-D studies that meet it.
+coefficient or error SD with the target as a labeled dashed line and filled
+points for the D studies that meet it and are within the budget.
 }
 \examples{
 g_pio <- g_study_general(brennan_p_x_i_x_o, design = "p x i x o")

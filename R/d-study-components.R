@@ -33,7 +33,9 @@
 # Multiplier C_A / h_A from the single-observation to the mean-score component
 # (Brennan Eqs. 5.2-5.4). h_A is the product of n' over the facets of A other
 # than the object of measurement, and C_A is the product of (1 - n'/N') over
-# the primary indices of A other than the object of measurement.
+# the primary indices of A other than the object of measurement, which is 1
+# for a facet with an infinite universe. With n' = Inf the multiplier is zero:
+# the limit as the number of conditions grows.
 .d_mean_multiplier <- function(single_obs, universe_sizes, d_sizes, d_parents,
                                object_of_measurement) {
   component_names <- colnames(single_obs)
@@ -46,7 +48,9 @@
     multiplier <- 1
 
     for (facet in setdiff(primary_facets, object_of_measurement)) {
-      multiplier <- multiplier * (1 - d_sizes[[facet]] / universe_sizes[[facet]])
+      if (is.finite(universe_sizes[[facet]])) {
+        multiplier <- multiplier * (1 - d_sizes[[facet]] / universe_sizes[[facet]])
+      }
     }
     for (facet in setdiff(facets, object_of_measurement)) {
       multiplier <- multiplier / d_sizes[[facet]]
@@ -114,13 +118,6 @@
   }
 
   return(list(absolute = absolute, relative = relative))
-}
-
-.d_mean_vc <- function(single_obs, multiplier) {
-  result_mean_score <- as.numeric(single_obs) * multiplier[colnames(single_obs)]
-  return(matrix(
-    result_mean_score, 1, dimnames = list(NULL, colnames(single_obs))
-  ))
 }
 
 .d_mean_vcov <- function(single_obs, single_obs_vcov, multiplier) {
@@ -191,11 +188,7 @@
     Delta_weight <- 1 - tau_weight
   }
   if (is.null(delta_weight)) {
-    has_object <- vapply(
-      component_names,
-      function(component_name) object_of_measurement %in% .parse_effect(component_name),
-      logical(1)
-    )
+    has_object <- .contains_facet(component_names, object_of_measurement)
     delta_weight <- as.numeric(has_object) - tau_weight
   } else {
     delta_weight <- unname(delta_weight[component_names])
@@ -226,22 +219,6 @@
   ))
 }
 
-# Standard errors of the differences in G and Phi between two D studies of one
-# G study, by the delta method. Each row of `gradients` holds the derivatives
-# of a coefficient in the same estimates for both D studies, and
-# `combination_vcov` gives the covariance matrix of linear combinations of
-# these estimates. The derivatives of a difference are the differences of the
-# derivatives.
-.difference_standard_errors <- function(gradients, reference_gradients,
-                                        combination_vcov) {
-  vcov <- combination_vcov(gradients - reference_gradients)
-  result <- .standard_errors(
-    diag(vcov), paste("the difference in", rownames(gradients))
-  )
-  names(result) <- rownames(gradients)
-  return(result)
-}
-
 # tau, delta, Delta, G, and Phi of each posterior draw of the mean-score
 # components: a matrix with one row per draw. `weights` is that of
 # .g_coefficient_weights(), whose rows for the variances are the same for
@@ -256,10 +233,8 @@
 
 # The table of tau, delta, Delta, G, and Phi, with standard errors from the
 # covariance matrix of the mean-score components.
-.g_coefficient <- function(d_mean, d_mean_vcov, object_of_measurement,
-                           delta_weight = NULL) {
-  coefficients <- .g_coefficient_weights(d_mean, object_of_measurement, delta_weight)
-  component_names <- colnames(d_mean)
+.g_coefficient <- function(coefficients, d_mean_vcov) {
+  component_names <- colnames(coefficients$weights)
   standard_error <- rep(NA_real_, 5)
 
   if (!is.null(d_mean_vcov)) {
@@ -274,4 +249,228 @@
     standard_error = unname(standard_error),
     row.names = NULL
   ))
+}
+
+.precision_names <- c(
+  "sigma(delta)", "sigma(Delta)", "S/N(delta)", "S/N(Delta)", "E/T(delta)", "E/T(Delta)"
+)
+
+# The SDs of relative and absolute error, the signal-noise ratios tau / delta
+# and tau / Delta, and the error-tolerance ratios sigma(delta) / sigma(tau)
+# and sigma(Delta) / sigma(tau) (Brennan 2001, Sec. 2.5.1; Kane, 1996): a
+# matrix with a row for each element of `tau`, the estimate or the posterior
+# draws.
+.precision_quantities <- function(tau, delta, Delta) {
+  result <- cbind(
+    sqrt(delta), sqrt(Delta), tau / delta, tau / Delta, sqrt(delta / tau), sqrt(Delta / tau)
+  )
+  colnames(result) <- .precision_names
+  return(result)
+}
+
+# The table of the error SDs and ratios from the table of tau, delta, Delta,
+# G, and Phi. Each is a function of one of these: sigma of its error variance,
+# and for relative error S/N = G / (1 - G) and E/T = sqrt((1 - G) / G), with
+# Phi for absolute error. Its standard error is that of the error variance or
+# coefficient times the derivative, NA where the derivative is infinite.
+.precision_table <- function(coefficient_results) {
+  estimate <- coefficient_results$estimate
+  standard_error <- coefficient_results$standard_error
+  names(estimate) <- coefficient_results$quantity
+  names(standard_error) <- coefficient_results$quantity
+  quantities <- .precision_quantities(
+    estimate[["tau"]], estimate[["delta"]], estimate[["Delta"]]
+  )[1, ]
+
+  errors <- c("delta", "Delta")
+  coefficients <- c("G", "Phi")
+  derivative <- c(
+    1 / (2 * sqrt(estimate[errors])),
+    1 / (1 - estimate[coefficients])^2,
+    1 / (2 * estimate[coefficients]^2 * quantities[5:6])
+  )
+  result_se <- derivative * standard_error[c(errors, coefficients, coefficients)]
+  result_se[!is.finite(result_se)] <- NA_real_
+
+  return(data.frame(
+    quantity = .precision_names,
+    estimate = unname(quantities),
+    standard_error = unname(result_se),
+    row.names = NULL
+  ))
+}
+
+# Whether each error SD and ratio has no posterior SD: when tau, delta, or
+# Delta that it uses has none. `without_sd` is that of
+# .coefficients_without_sd().
+.precision_without_sd <- function(without_sd) {
+  tau <- without_sd[[1]]
+  errors <- without_sd[2:3]
+  return(c(errors, tau | errors, tau | errors))
+}
+
+# The weights of the G-study components in sigma^2(X-bar), the error variance
+# of the grand mean of the G-study scores as an estimate of the mean over the
+# population and the universe of generalization (Brennan 2001, Eqs. 2.37 and
+# 4.19). For balanced data, use the closed form in the G-study components,
+# counting the object among the facets. For unbalanced data, with every facet
+# random, the multiplier of an effect is the sum over its cells of their
+# squared shares of the scores.
+.grand_mean_error_weights <- function(g_study_result, universe_sizes,
+                                      object_of_measurement) {
+  effects <- names(g_study_result$variance_component)
+  facet_columns <- g_study_result$facet_columns
+
+  if (!g_study_result$balanced) {
+    if (any(is.finite(universe_sizes))) {
+      stop(
+        "cut_score uses the error variance of the grand mean of the G study, ",
+        "which for these unbalanced data requires every universe size to be Inf.",
+        call. = FALSE
+      )
+    }
+    n_scores <- nrow(g_study_result$observed_design)
+    result <- vapply(
+      effects,
+      function(effect) {
+        cells <- .cell_index(g_study_result$observed_design[.parse_effect(effect)])
+        return(sum((tabulate(cells) / n_scores)^2))
+      },
+      numeric(1)
+    )
+    return(result)
+  }
+
+  sample_sizes <- g_study_result$sample_sizes
+  exceeds_universe <- sample_sizes[names(universe_sizes)] > universe_sizes
+  if (any(exceeds_universe)) {
+    facet <- names(universe_sizes)[exceeds_universe][1]
+    stop(
+      "cut_score uses the grand mean of the G study, in which ",
+      facet_columns[[facet]], " has n = ", sample_sizes[[facet]],
+      " conditions, more than its universe size, N' = ", universe_sizes[[facet]], ".",
+      call. = FALSE
+    )
+  }
+  all_universe_sizes <- universe_sizes
+  all_universe_sizes[[object_of_measurement]] <- Inf
+  result <- vapply(effects, function(effect) {
+    facets <- .parse_effect(effect)
+    return(1 / prod(sample_sizes[facets]) - 1 / prod(all_universe_sizes[facets]))
+  }, numeric(1))
+  return(result)
+}
+
+# The index of dependability Phi(lambda) and the error-tolerance ratio
+# E/T(lambda) for each cut score lambda (Brennan 2001, Eqs. 2.53 and 2.54).
+# The tolerance is tau + (mu - lambda)^2, and (mu - lambda)^2 is estimated by
+# (X-bar - lambda)^2 less the error variance of the grand mean (Eq. 2.55).
+# `tau_weights`, `Delta_weights`, and `mean_weights` give tau, Delta, and
+# that error variance as linear functions of the G-study components.
+#
+# The standard errors are by the delta method in the components and the grand
+# mean. The sampling variance of the grand mean is its error variance, and
+# under normality the grand mean is uncorrelated with the estimated
+# components, which are even functions of the deviations of the scores.
+.cut_score_table <- function(cut_score, grand_mean, variance_component,
+                             variance_component_vcov, tau_weights, Delta_weights,
+                             mean_weights) {
+  tau <- sum(tau_weights * variance_component)
+  Delta <- sum(Delta_weights * variance_component)
+  mean_variance <- sum(mean_weights * variance_component)
+  tolerance_weights <- tau_weights - mean_weights
+
+  n_cut_scores <- length(cut_score)
+  result <- data.frame(
+    cut_score = cut_score,
+    squared_difference = (grand_mean - cut_score)^2 - mean_variance,
+    error_tolerance = rep(NA_real_, n_cut_scores),
+    se_error_tolerance = rep(NA_real_, n_cut_scores),
+    Phi_lambda = rep(NA_real_, n_cut_scores),
+    se_Phi_lambda = rep(NA_real_, n_cut_scores)
+  )
+  tolerances <- tau + result$squared_difference
+  if (any(tolerances < 0)) {
+    warning(
+      "The estimated squared tolerance is negative at cut score(s) ",
+      paste(cut_score[tolerances < 0], collapse = ", "),
+      ". Phi(lambda) and E/T(lambda) are NA there.", call. = FALSE
+    )
+  }
+  for (k in which(tolerances >= 0)) {
+    tolerance <- tolerances[k]
+    total <- tolerance + Delta
+    if (total == 0) {
+      next
+    }
+    result$Phi_lambda[k] <- tolerance / total
+    if (tolerance > 0) {
+      result$error_tolerance[k] <- sqrt(Delta / tolerance)
+    }
+    if (is.null(variance_component_vcov)) {
+      next
+    }
+    gradient <- (Delta * tolerance_weights - tolerance * Delta_weights) / total^2
+    mean_derivative <- 2 * (grand_mean - cut_score[k]) * Delta / total^2
+    variance <- drop(gradient %*% variance_component_vcov %*% gradient) +
+      mean_derivative^2 * mean_variance
+    result$se_Phi_lambda[k] <- .standard_errors(
+      variance, paste0("Phi(lambda) at lambda = ", cut_score[k])
+    )
+    # E/T is the same function of Phi(lambda) as of Phi in .precision_table().
+    if (tolerance > 0 && Delta > 0) {
+      result$se_error_tolerance[k] <- result$se_Phi_lambda[k] /
+        (2 * result$Phi_lambda[k]^2 * result$error_tolerance[k])
+    }
+  }
+  return(result)
+}
+
+# The number of conditions of a facet at which the error variance that
+# decreases with it equals the rest. With the other sizes as in the D study,
+# an error variance is rest + decreasing / n', where `decreasing` is the sum
+# at n' = 1 of its components that contain the facet. The two parts are equal
+# at n' = decreasing / rest, where the error variance is twice its limit as
+# n' grows. `decreasing` and `rest` hold the parts of delta and of Delta, and
+# `decreasing_weights` and `rest_weights` their coefficients in the
+# estimates, a row for each. `combination_vcov` gives the covariance matrix
+# of linear combinations of the estimates. An error variance with no
+# component outside the facet goes to zero and has no row.
+.equal_error_rows <- function(facet, decreasing, rest, decreasing_weights, rest_weights,
+                              combination_vcov) {
+  errors <- c("delta", "Delta")
+  has_rest <- rowSums(rest_weights[errors, , drop = FALSE] != 0) > 0
+  errors <- errors[has_rest]
+  if (length(errors) == 0L) {
+    return(NULL)
+  }
+  decreasing <- decreasing[errors]
+  rest <- rest[errors]
+  estimate <- rep(NA_real_, length(errors))
+  defined <- rest > 0 | decreasing > 0
+  estimate[defined] <- decreasing[defined] / rest[defined]
+
+  # The delta method for the ratio, where the rest is above zero.
+  standard_error <- rep(NA_real_, length(errors))
+  positive <- rest > 0
+  if (any(positive)) {
+    gradient <- decreasing_weights[errors[positive], , drop = FALSE] / rest[positive] -
+      rest_weights[errors[positive], , drop = FALSE] * (decreasing / rest^2)[positive]
+    variances <- diag(combination_vcov(gradient))
+    standard_error[positive] <- .standard_errors(
+      variances, paste0("the size of ", facet, " of equal ", errors[positive], " parts")
+    )
+  }
+  return(data.frame(
+    facet = facet, quantity = errors, estimate = unname(estimate),
+    standard_error = standard_error, row.names = NULL
+  ))
+}
+
+# Whether each effect has `facet` among its facets, nesting facets included.
+.contains_facet <- function(effects, facet) {
+  result <- vapply(
+    effects, function(effect) facet %in% .parse_effect(effect), logical(1)
+  )
+  return(result)
 }

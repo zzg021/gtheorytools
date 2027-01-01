@@ -67,7 +67,7 @@
 # sufficient for theta: E[theta | total] is then the posterior mean given the
 # scores. The integrals over theta are sums over a grid of 0.05 SD, which
 # resolves the posterior of theta for reliabilities up to .998.
-.eap_reliability <- function(sd, item_logit, thresholds = 0) {
+.eap_reliability <- function(sd, item_logit, thresholds) {
   form_logit <- rbind(item_logit, deparse.level = 0)
   # A person variance at the zero boundary leaves nothing to predict.
   if (sd == 0) {
@@ -203,6 +203,12 @@
     } else {
       n_conditions <- d_sizes[[facet]]
       share <- 1
+      # With more and more conditions the total score determines the effect.
+      if (is.infinite(n_conditions)) {
+        # At the zero boundary .eap_reliability() is zero for every length.
+        return(data.frame(quantity = "EAP", estimate = as.numeric(object_sd > 0),
+                          standard_error = 0))
+      }
     }
     nested <- length(g_study_result$parents[[facet]]) > 0
     if (nested) {
@@ -240,14 +246,7 @@
 
   standard_error <- NA_real_
   if (se_available) {
-    step <- 1e-4
-    gradient <- numeric(length(estimate))
-    for (k in seq_along(estimate)) {
-      shift <- numeric(length(estimate))
-      shift[k] <- step
-      gradient[k] <- (reliability(estimate + shift) - reliability(estimate - shift)) /
-        (2 * step)
-    }
+    gradient <- numDeriv::grad(reliability, estimate)
     variance <- drop(gradient %*% estimate_vcov %*% gradient)
     standard_error <- sqrt(variance)
   }

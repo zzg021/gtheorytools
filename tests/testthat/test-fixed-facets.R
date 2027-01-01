@@ -6,9 +6,8 @@
 # estimates, and its SE is sqrt(w' V w) with V their covariance. `weights`
 # names the reported components by facet key.
 expect_mixed_components <- function(g, reference, weights) {
-  estimate <- g$variance_components$variance_estimate
+  estimate <- reported_by_key(g)
   se <- g$variance_components$standard_error
-  names(estimate) <- vapply(g$variance_components$effect, effect_key, character(1))
   names(se) <- names(estimate)
 
   expected_estimate <- vapply(weights, function(w) sum(w * reference$vc[names(w)]), numeric(1))

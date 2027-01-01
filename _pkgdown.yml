@@ -42,9 +42,15 @@ reference:
       - d_study_general
       - compare_d_studies_general
   - title: Study planning
-    desc: Select candidate designs that meet a coefficient target.
+    desc: >
+      Select candidate designs that meet a target or are within a budget,
+      compare D-study designs and universes of generalization, and work from
+      published mean squares or the sizes of a planned G study.
     contents:
       - find_d_designs
+      - combine_d_studies
+      - g_study_from_summary
+      - plan_g_study
   - title: Conditional standard errors of measurement
     desc: >
       Estimate the standard error of measurement of each person, for absolute

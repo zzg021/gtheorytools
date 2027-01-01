@@ -237,22 +237,6 @@
   return(result)
 }
 
-# Stop when two variables have no cell of the linked facets in common: the
-# data say nothing about their covariances, which would follow the priors.
-.check_common_cells <- function(common_cells, linked_columns) {
-  no_common <- which(common_cells == 0 & upper.tri(common_cells), arr.ind = TRUE)
-  if (nrow(no_common) > 0) {
-    pair <- rownames(common_cells)[no_common[1, ]]
-    stop(
-      "Variables ", paste(pair, collapse = " and "), " have scores in no common cell of ",
-      paste(linked_columns, collapse = " and "), ", so their covariance ",
-      "components cannot be estimated.",
-      call. = FALSE
-    )
-  }
-  return(invisible(NULL))
-}
-
 # Weights of the draws under two other priors, for the sensitivity of the
 # results to the default priors without a second fit: the density of the
 # other prior over that of the default, for each draw. Both ratios are
@@ -369,9 +353,7 @@
 # posterior medians. `anova_study` is that G study, or the message of the
 # error that stopped it.
 .fit_multivariate_bayes <- function(observed, variable, within_effects, linked_effects, index,
-                                    effect_labels, common_cells, linked_columns, anova_study,
-                                    bayes_options) {
-  .check_common_cells(common_cells, linked_columns)
+                                    effect_labels, anova_study, bayes_options) {
   variable_levels <- levels(observed[[variable]])
   model <- .multivariate_brms_model(observed, variable, within_effects, linked_effects)
   .check_score_sd(model$score_sd)
@@ -573,6 +555,33 @@
     d_study$composite_components[c("effect", "effect_label")],
     composite_components[c("estimate", "standard_error", "lower", "upper")]
   )
+
+  # The sizes of equal error of the composite of each draw.
+  equal_error <- d_study$equal_error_results
+  if (!is.null(equal_error)) {
+    size_draws <- matrix(NA_real_, nrow(draws), nrow(equal_error))
+    without_sd <- logical(nrow(equal_error))
+    for (row in seq_len(nrow(equal_error))) {
+      facet_maps <- maps$equal_error[[equal_error$facet[[row]]]]
+      rows <- maps$error_rows[[equal_error$quantity[[row]]]]
+      decreasing_rows <- rows[facet_maps$contains]
+      rest_rows <- rows[!facet_maps$contains]
+      composite_one <- .bounded_composites(
+        draws %*% t(facet_maps$weights_one), maps$nested_effects
+      )
+      size_draws[, row] <- rowSums(composite_one[, decreasing_rows, drop = FALSE]) /
+        rowSums(composite_draws[, rest_rows, drop = FALSE])
+      used_weights <- rbind(
+        facet_maps$weights_one[decreasing_rows, , drop = FALSE],
+        maps$composite_weights[rest_rows, , drop = FALSE]
+      )
+      without_sd[row] <- any(.uses_two_levels(used_weights, has_two_levels))
+    }
+    d_study$equal_error_results <- data.frame(
+      equal_error[c("facet", "quantity")],
+      .draw_table(size_draws, bayes_settings$level, without_sd)
+    )
+  }
 
   # The share of each variable in w'Sigma w of each draw.
   for (quantity in names(quantity_draws)) {

@@ -200,6 +200,12 @@ admissible observations with these facets fixed (Brennan, 2001, Eq. 3.34).
 The fixed facets keep their observed conditions in every D study. To fix a
 facet only in the D study, leave it random here and set its sample size
 equal to its universe size in \code{\link[=d_study_general]{d_study_general()}}.
+
+REML for continuous scores is by \code{\link[lme4:lmer]{lme4::lmer()}}. A design with 15 or more
+variance components, the number of persons crossed with three facets, is
+fitted by \code{glmmTMB::glmmTMB()} when the glmmTMB package is installed: it
+computes the gradient of the REML criterion, which shortens the search and
+the computation of the standard errors as the number of components grows.
 }
 \section{ANOVA estimates}{
 

@@ -11,7 +11,9 @@ compare_d_studies_general(
   d_sizes,
   d_design = NULL,
   weights = NULL,
-  reference = NULL
+  reference = NULL,
+  cut_score = NULL,
+  cost = NULL
 )
 }
 \arguments{
@@ -28,7 +30,10 @@ fixed in the G study may be omitted.}
 \item{d_sizes}{D-study sample sizes, named by facet symbol: a named list
 of numeric vectors for all combinations (the first facet of the design
 varies fastest), a data frame with one combination per row, or a named
-numeric vector for one D study. With variables, see the section below.}
+numeric vector for one D study. A size of \code{Inf} gives the limit as the
+number of conditions grows (see \code{\link[=d_study_general]{d_study_general()}}). Use that
+row as \code{reference} to compare designs with the limit. With variables,
+see the section below.}
 
 \item{d_design}{The D-study design, a design string with the facets of the
 G-study design, written as \code{design} in \code{\link[=g_study_general]{g_study_general()}}, such as
@@ -40,9 +45,19 @@ the G study.}
 in the composite, in the order of the variables or named by them, used
 in every row.}
 
-\item{reference}{The number of the D study, its row in \code{scenarios}, with
-which the others are compared. The result then has the difference in G
-and in Phi of each D study from this one, with standard errors.}
+\item{reference}{Optional row number in \code{scenarios}, or a vector giving
+one reference row per scenario. The result includes differences in
+G and Phi from the specified rows and their standard errors.}
+
+\item{cut_score}{Optional cut score \eqn{\lambda}, one number in the units
+of the scores. The result then has the index of dependability
+\eqn{\Phi(\lambda)} of each D study (see \code{\link[=d_study_general]{d_study_general()}}).}
+
+\item{cost}{Optional one-sided formula that gives the cost of a D study
+from its sample sizes, named as the size columns of \code{scenarios}, such as
+\code{~ 30 * o + 2 * i * o} for a cost of 30 for each occasion and 2 for each
+item given on it. The result then has the \code{cost} of each D study, and
+\code{\link[=find_d_designs]{find_d_designs()}} takes a \code{budget}.}
 }
 \value{
 An object of class \code{d_study_comparison_general}, a list with the
@@ -64,7 +79,9 @@ credible intervals; with variables, \code{anova_G} and \code{anova_Phi} are the
 ANOVA estimates. With \code{reference}, \code{diff_G} and \code{diff_Phi} are the
 coefficients less those of the reference D study, with their
 \code{se_diff_} columns and, with \code{method = "bayes"}, \code{lower_diff_} and
-\code{upper_diff_} columns.}
+\code{upper_diff_} columns. With \code{cut_score}, \code{Phi_lambda} and
+\code{se_Phi_lambda} are the index of dependability for it and its standard
+error. With \code{cost}, \code{cost} is the cost of each D study.}
 \item{\code{variable_scenarios}}{With variables, a data frame with one
 row for each D study and variable: \code{scenario}, \code{variable}, and the
 same estimates and other columns for that variable.}
@@ -72,11 +89,18 @@ same estimates and other columns for that variable.}
 \code{method = "bayes"}, a list with the matrix of posterior draws of \code{tau},
 \code{delta}, \code{Delta}, \code{G}, and \code{Phi} of each D study, those of the
 composite with variables, and the level of the credible intervals.}
+\item{\code{gradients}, \code{vcov_source}}{The derivatives of \code{G},
+\code{Phi}, \code{delta}, and \code{Delta} of each D study with respect to the G-study
+estimates, a matrix for each quantity with a row for each D study, and
+the G-study estimates and covariance information for differences
+between rows. Bayesian comparisons retain the original component
+draws to check that sets have the same draw order.}
 \item{Design information}{\code{g_design}, \code{d_design},
 \code{object_of_measurement}, \code{universe_sizes},
 \code{size_columns} (the names of the size columns of \code{scenarios}),
-\code{facet_columns}, \code{fixed_facets}, \code{family}, and
-\code{reference}, which apply to all rows; with variables, also
+\code{facet_columns}, \code{fixed_facets}, \code{family},
+\code{reference}, \code{cut_score}, and \code{cost}, which apply to all
+rows; with variables, also
 \code{variable_facet}, \code{variable_levels}, and \code{weights}.}
 }
 }
@@ -122,16 +146,18 @@ compare_d_studies_general(
   d_sizes = list(i = c(4, 8, 16), o = c(1, 2))
 )
 
-# p x (r:t): the listed numbers of tasks and raters per task, with at most
-# 12 ratings per person (Table 4.6).
-g_prt <- g_study_general(brennan_p_x_r_in_t, design = "p x (r:t)")
+# With one occasion, G for 8 and 16 items against its limit as the items
+# grow.
 compare_d_studies_general(
-  g_prt, object_of_measurement = "p",
-  universe_sizes = c(r = Inf, t = Inf),
-  d_sizes = data.frame(r = c(12, 6, 4, 3, 2, 2), t = 1:6)
+  g_pio, object_of_measurement = "p",
+  universe_sizes = c(i = Inf, o = Inf),
+  d_sizes = list(i = c(8, 16, Inf), o = 1),
+  reference = 3
 )
 
-# The same D studies, each compared with the third, 3 tasks with 4 raters.
+# At most 12 ratings per person. Compare each allocation to 3 tasks
+# with 4 raters per task (Table 4.6).
+g_prt <- g_study_general(brennan_p_x_r_in_t, design = "p x (r:t)")
 compare_d_studies_general(
   g_prt, object_of_measurement = "p",
   universe_sizes = c(r = Inf, t = Inf),
@@ -173,5 +199,7 @@ comparison_v$variable_scenarios
 
 }
 \seealso{
-\code{\link[=find_d_designs]{find_d_designs()}} to select D studies that meet a target.
+\code{\link[=find_d_designs]{find_d_designs()}} to select D studies that meet a target or are
+within a budget; \code{\link[=combine_d_studies]{combine_d_studies()}} to compare D studies of different
+designs or universes of generalization.
 }

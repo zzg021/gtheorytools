@@ -16,6 +16,7 @@ S3method(print,d_study_selection)
 S3method(print,g_study)
 S3method(print,g_study_general)
 S3method(print,g_study_multivariate)
+export(combine_d_studies)
 export(compare_d_studies)
 export(compare_d_studies_general)
 export(conditional_sem)
@@ -23,7 +24,9 @@ export(d_study)
 export(d_study_general)
 export(find_d_designs)
 export(g_study)
+export(g_study_from_summary)
 export(g_study_general)
+export(plan_g_study)
 importFrom(ggplot2,.data)
 importFrom(grDevices,colorRampPalette)
 importFrom(methods,
@@ -48,6 +51,7 @@ importFrom(stats,
   quantile,
   sd,
   sigma,
+  terms,
   vcov
 )
 importFrom(utils,

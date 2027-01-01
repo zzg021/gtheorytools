@@ -114,19 +114,13 @@ dense_errors <- function(dat, effects, components) {
   return(c(delta = delta, Delta = Delta))
 }
 
-d_estimates <- function(d) {
-  result <- d$coefficient_results$estimate
-  names(result) <- d$coefficient_results$quantity
-  return(result)
-}
-
 expect_dense_d_study <- function(g, dat, effects) {
   facets <- setdiff(names(g$parents), "p")
   universe_sizes <- rep(Inf, length(facets))
   names(universe_sizes) <- facets
   d <- d_study_general(g, object_of_measurement = "p", universe_sizes = universe_sizes)
   dense <- dense_errors(dat, effects, unname(g$variance_component[names(effects)]))
-  expect_equal(d_estimates(d)[c("delta", "Delta")], dense)
+  expect_equal(d_coefficients(d)[c("delta", "Delta")], dense)
 }
 
 test_that("ANOVA reproduces GENOVA for p x (r:t) (Brennan Appendix F)", {
@@ -257,7 +251,7 @@ test_that("ANOVA reproduces Brennan Table 7.2 (unbalanced i:p)", {
   # 1.8071 / 3.9130 = .4618 (Eq. 7.18), and E rho^2 = .525.
   d <- d_study_general(g, object_of_measurement = "p", universe_sizes = c(i = Inf))
   expect_printed(d$d_mean_results$divisor[[2]], 3.9130, 5e-5)
-  estimates <- d_estimates(d)
+  estimates <- d_coefficients(d)
   expect_printed(estimates[c("delta", "Delta")], c(delta = 0.4618, Delta = 0.4618), 5e-5)
   expect_printed(estimates[["G"]], 0.525, 5e-4)
   expect_dense_d_study(g, dat, effects_i_in_p)
@@ -295,7 +289,7 @@ test_that("ANOVA reproduces Brennan Table 7.5 and Eq. 7.13 (unbalanced p x (i:h)
   divisor <- d$d_mean_results$divisor
   names(divisor) <- d$d_mean_results$effect
   expect_equal(divisor, c(p = 1, h = 64 / 24, "i:h" = 8, ph = 64 / 24, "pi:h" = 8))
-  estimates <- d_estimates(d)
+  estimates <- d_coefficients(d)
   expect_printed(estimates[c("delta", "Delta")], c(delta = 0.4771, Delta = 1.6075), 5e-5)
   expect_printed(estimates[["G"]], 0.716, 5e-4)
   # The standard error of sigma^2(Delta) from the G-study covariance with the
@@ -334,7 +328,7 @@ test_that("ANOVA reproduces urGENOVA for p x i with missing scores (Brennan Tabl
   n_items <- rowSums(took_item)
   harmonic_mean <- length(n_items) / sum(1 / n_items)
   vc <- g$variance_component
-  estimates <- d_estimates(d)
+  estimates <- d_coefficients(d)
   expect_equal(estimates[["Delta"]], (vc[["i"]] + vc[["pi"]]) / harmonic_mean)
   # sigma^2(delta) from the last two terms of Eq. 7.45: the coefficient of
   # sigma^2(i) is 1 / n~ less the mean, over pairs of persons, of
@@ -353,7 +347,7 @@ test_that("ANOVA reproduces urGENOVA for p x i with missing scores (Brennan Tabl
   # scores by person.
   d_items <- d_study_general(g, object_of_measurement = "i", universe_sizes = c(p = Inf))
   dense <- dense_errors(dat, effects_p_x_i[c("i", "p", "pi")], unname(vc[c("i", "p", "pi")]))
-  expect_equal(d_estimates(d_items)[c("delta", "Delta")], dense)
+  expect_equal(d_coefficients(d_items)[c("delta", "Delta")], dense)
 })
 
 test_that("ANOVA reproduces urGENOVA for p x (i:h) with empty cells", {

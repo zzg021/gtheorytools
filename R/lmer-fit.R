@@ -1,13 +1,13 @@
 # The lmer formula: a random intercept for the interaction of the facets of
 # each random effect, and the effects of facets fixed in the G study as fixed
 # effects.
-.lmer_formula <- function(score_column, random_terms, fixed_effects = character(0)) {
+.lmer_formula <- function(random_terms, fixed_effects) {
   random_terms <- paste0("(1 | ", random_terms, ")")
   right_side <- paste(random_terms, collapse = " + ")
   if (length(fixed_effects) > 0) {
     right_side <- paste(paste(fixed_effects, collapse = " + "), "+", right_side)
   }
-  return(as.formula(paste(score_column, "~", right_side)))
+  return(as.formula(paste("score ~", right_side)))
 }
 
 .build_lmer_fit_diagnostics <- function(fit, captured_messages, captured_warnings) {
@@ -44,14 +44,119 @@
   ))
 }
 
-# lmer by REML for the linear model; for ordinal scores, glmmTMB by maximum
-# likelihood; for dichotomous scores, glmmTMB by REML or glmer by maximum
-# likelihood, with `n_quadrature` points of adaptive Gauss-Hermite quadrature
-# (1 is the Laplace approximation).
+# The number of variance components from which the linear model is fitted by
+# glmmTMB: persons crossed with three facets have 15. glmmTMB minimizes the
+# REML criterion with its gradient, and lmer without one, so lmer's number of
+# evaluations of the criterion grows faster with the number of components.
+.tmb_reml_components <- 15
+
+# The number of random terms of a model formula.
+.n_random_terms <- function(formula) {
+  return(sum(grepl("|", attr(terms(formula), "term.labels"), fixed = TRUE)))
+}
+
+# glmmTMB at the version the package fits with.
+.has_glmmtmb <- function() {
+  return(requireNamespace("glmmTMB", versionCheck = list(op = ">=", version = "1.1.15"),
+                          quietly = TRUE))
+}
+
+# nlminb() in the variances, followed by Newton steps, for glmmTMB's REML
+# criterion of the linear model. glmmTMB's parameters are the log SDs, in
+# which the gradient goes to zero with an SD, and a search in them can stop
+# at a small SD before the minimum. The search in the variances has the lower
+# bound `smallest_variance`, which stands for zero. nlminb() stops when the
+# criterion changes little, at a gradient near 1e-4. The terms it leaves at
+# the zero boundary then take an SD of 1e-10, so the other estimates are
+# those of the model without these terms. The Newton steps are in the log SDs
+# of the other terms, all with the Hessian from differences of the gradient
+# at the point they start from; they end when the largest step is below
+# 1e-10, and are kept when they do not raise the criterion. The result holds
+# the largest gradient of the criterion in these log SDs at the estimates,
+# which is near zero at a minimum.
+.nlminb_variances <- function(par, fn, gr, control, smallest_variance) {
+  objective <- function(variance) {
+    return(as.numeric(fn(log(variance) / 2)))
+  }
+  gradient <- function(variance) {
+    return(as.vector(gr(log(variance) / 2)) / (2 * variance))
+  }
+  result <- nlminb(
+    exp(2 * par), objective, gradient, control = control, lower = smallest_variance
+  )
+  estimate <- log(result$par) / 2
+  names(estimate) <- names(par)
+
+  log_sd_index <- which(names(estimate) == "theta")
+  at_boundary <- .tmb_zero_sd(estimate, fn, result$objective, exp(estimate[["betadisp"]]))
+  estimate[log_sd_index[at_boundary]] <- log(1e-10)
+  free <- rep(TRUE, length(estimate))
+  free[log_sd_index[at_boundary]] <- FALSE
+
+  before_steps <- estimate
+  objective_before <- as.numeric(fn(estimate))
+  hessian <- optimHess(estimate, fn, gr)[free, free, drop = FALSE]
+  for (iteration in 1:10) {
+    step <- solve(hessian, as.vector(gr(estimate))[free])
+    estimate[free] <- estimate[free] - step
+    # Steps from a point far from the minimum can leave the range of the
+    # criterion; they are then given up, as steps that raise it.
+    if (!all(is.finite(step)) || max(abs(step)) < 1e-10) {
+      break
+    }
+  }
+  objective_value <- as.numeric(fn(estimate))
+  if (!isTRUE(objective_value <= objective_before)) {
+    estimate <- before_steps
+    objective_value <- objective_before
+  }
+  result$par <- estimate
+  result$objective <- objective_value
+
+  result$largest_gradient <- max(abs(as.vector(gr(estimate))[free]))
+  if (result$largest_gradient > 1e-6) {
+    warning(
+      "The gradient of the REML criterion at the estimates is ",
+      signif(result$largest_gradient, 2),
+      " in the log SDs; the search may have stopped before the minimum.",
+      call. = FALSE
+    )
+  }
+  return(result)
+}
+
+# glmmTMB by REML for the linear model. Every SD starts at the SD of the
+# scores divided by the square root of the number of components, which
+# divides the variance of the scores equally among them. The smallest
+# variance of the search is that of an SD of `.smallest_factor`, in SDs of the
+# scores.
+.fit_tmb_reml <- function(formula, model_data, n_random) {
+  score_sd <- sd(model_data$score, na.rm = TRUE)
+  start_log_sd <- log(score_sd / sqrt(n_random + 1))
+  fit <- glmmTMB::glmmTMB(
+    formula,
+    data = model_data,
+    REML = TRUE,
+    se = FALSE,
+    start = list(theta = rep(start_log_sd, n_random), betadisp = start_log_sd),
+    control = glmmTMB::glmmTMBControl(
+      optimizer = .nlminb_variances,
+      optCtrl = list(iter.max = 1000, eval.max = 1000),
+      optArgs = list(smallest_variance = (.smallest_factor * score_sd)^2)
+    )
+  )
+  return(fit)
+}
+
+# For the linear model, REML by lmer, or by glmmTMB when the model has at
+# least `.tmb_reml_components` variance components and glmmTMB is installed;
+# for ordinal scores, glmmTMB by maximum likelihood; for dichotomous scores,
+# glmmTMB by REML or glmer by maximum likelihood, with `n_quadrature` points
+# of adaptive Gauss-Hermite quadrature (1 is the Laplace approximation).
 .fit_mixed_model <- function(formula, model_data, family, method, n_quadrature) {
+  n_random <- .n_random_terms(formula)
   if (family == "ordinal") {
-    if (!requireNamespace("glmmTMB", versionCheck = list(op = ">=", version = "1.1.15"),
-                          quietly = TRUE)) {
+    if (!.has_glmmtmb()) {
       stop("family = \"ordinal\" needs glmmTMB version 1.1.15 or later.", call. = FALSE)
     }
     fit <- glmmTMB::glmmTMB(formula, data = model_data, family = glmmTMB::ordinal())
@@ -69,6 +174,8 @@
       nAGQ = n_quadrature,
       control = lme4::glmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 100000))
     )
+  } else if (n_random + 1 >= .tmb_reml_components && .has_glmmtmb()) {
+    fit <- .fit_tmb_reml(formula, model_data, n_random)
   } else {
     fit <- lme4::lmer(
       formula,
@@ -80,10 +187,21 @@
   return(fit)
 }
 
-.fit_lmer_with_diagnostics <- function(formula, dat_for_lmer, family = "gaussian",
-                                       method = "reml", n_quadrature = 1) {
+.fit_lmer_with_diagnostics <- function(formula, dat_for_lmer, family, method,
+                                       n_quadrature) {
   captured_messages <- character()
   captured_warnings <- character()
+
+  # The linear model is fitted by lmer when glmmTMB is missing, which takes
+  # long with many components; the message appears before the fit starts.
+  n_components <- .n_random_terms(formula) + 1
+  if (family == "gaussian" && n_components >= .tmb_reml_components && !.has_glmmtmb()) {
+    message(
+      "REML for this design, with ", n_components, " variance components, is by ",
+      "lme4::lmer(). With glmmTMB (version 1.1.15 or later) installed, designs with ",
+      .tmb_reml_components, " or more components are fitted in much less time."
+    )
+  }
 
   fit <- withCallingHandlers(
     .fit_mixed_model(formula, dat_for_lmer, family, method, n_quadrature),
@@ -234,10 +352,8 @@
   boundary_tol <- 1e-4
   is_boundary <- c(vc_raw$sdcor[seq_len(n_re)] < boundary_tol * sigma(fit), FALSE)
   names(is_boundary) <- names(vc)
-  if (any(is_boundary)) {
-    vcov_var[is_boundary, ] <- NA_real_
-    vcov_var[, is_boundary] <- NA_real_
-  }
+  vcov_var[is_boundary, ] <- NA_real_
+  vcov_var[, is_boundary] <- NA_real_
 
   se_var <- sqrt(diag(vcov_var))
   names(se_var) <- names(vc)
@@ -297,10 +413,8 @@
   # As in the linear model, the SE of a component at the zero boundary is NA.
   boundary_tol <- 1e-4
   is_boundary <- c(sd_est < boundary_tol * sqrt(residual), residual = FALSE)
-  if (any(is_boundary)) {
-    vcov_var[is_boundary, ] <- NA_real_
-    vcov_var[, is_boundary] <- NA_real_
-  }
+  vcov_var[is_boundary, ] <- NA_real_
+  vcov_var[, is_boundary] <- NA_real_
 
   se_var <- sqrt(diag(vcov_var))
   names(se_var) <- names(vc)
@@ -309,38 +423,58 @@
               parameter_vcov = estimate_vcov))
 }
 
-# The random terms of a glmmTMB fit estimated at the zero boundary. glmmTMB
-# estimates the log of each SD, and where the likelihood is highest at an SD
-# of zero it stops at a small SD. A term with an SD below a tenth of the
-# residual SD is at the boundary when the negative log-likelihood with its SD
-# at zero is no larger than that of the fit.
-.tmb_zero_boundary <- function(fit) {
-  parameters <- fit$fit$par
+# The residual SD of a glmmTMB fit: estimated for the linear model, and
+# the SD of the logistic distribution for dichotomous and ordinal scores.
+.tmb_residual_sd <- function(fit) {
+  if (fit$modelInfo$family$family == "gaussian") {
+    return(exp(fit$fit$par[["betadisp"]]))
+  }
+  return(sqrt(pi^2 / 3))
+}
+
+# The random terms estimated at the zero boundary, from glmmTMB's
+# `parameters`, its `criterion` (the negative log-likelihood), and the
+# `minimum` it reached. glmmTMB estimates the log of each SD, and where the
+# likelihood is highest at an SD of zero it stops at a small SD. A term with
+# an SD below a tenth of the residual SD is at the boundary when the
+# criterion with its SD at zero is no larger than the minimum.
+.tmb_zero_sd <- function(parameters, criterion, minimum, residual_sd) {
   log_sd_index <- which(names(parameters) == "theta")
   at_boundary <- logical(length(log_sd_index))
-  names(at_boundary) <- names(glmmTMB::VarCorr(fit)$cond)
-  small <- which(exp(parameters[log_sd_index]) < 0.1 * sqrt(pi^2 / 3))
+  small <- which(exp(parameters[log_sd_index]) < 0.1 * residual_sd)
   for (k in small) {
     at_zero <- parameters
     at_zero[log_sd_index[k]] <- log(1e-10)
-    at_boundary[k] <- fit$obj$fn(at_zero) <= fit$fit$objective + 1e-6
+    at_boundary[k] <- criterion(at_zero) <= minimum + 1e-6
   }
   return(at_boundary)
 }
 
-# Variance components in squared logits and their covariance from a glmmTMB
-# fit: the log-SD block of the inverse Hessian of its criterion, mapped by
-# the delta method. SDs at the zero boundary are left out of the Hessian,
-# where their cross derivatives with the other parameters are zero. The
-# logistic residual pi^2 / 3 has no sampling variance.
+# The random terms of a glmmTMB fit estimated at the zero boundary.
+.tmb_zero_boundary <- function(fit) {
+  at_boundary <- .tmb_zero_sd(
+    fit$fit$par, fit$obj$fn, fit$fit$objective, .tmb_residual_sd(fit)
+  )
+  names(at_boundary) <- names(glmmTMB::VarCorr(fit)$cond)
+  return(at_boundary)
+}
+
+# Variance components and their covariance from a glmmTMB fit: the log-SD
+# block of the inverse Hessian of its criterion, mapped by the delta method.
+# SDs at the zero boundary are left out of the Hessian, where their cross
+# derivatives with the other parameters are zero. For the linear model the
+# residual SD is one of the estimated SDs. For dichotomous and ordinal scores
+# the components are in squared logits, and the logistic residual pi^2 / 3
+# has no sampling variance.
 .extract_tmb_vc_and_se <- function(fit) {
   parameters <- fit$fit$par
   is_log_sd <- names(parameters) == "theta"
+  is_gaussian <- fit$modelInfo$family$family == "gaussian"
   n_re <- sum(is_log_sd)
   at_boundary <- .tmb_zero_boundary(fit)
   sd_est <- exp(unname(parameters[is_log_sd]))
   sd_est[at_boundary] <- 0
-  vc <- c(sd_est^2, pi^2 / 3)
+  vc <- c(sd_est^2, .tmb_residual_sd(fit)^2)
   names(vc) <- c(names(at_boundary), "residual")
 
   vcov_var <- matrix(
@@ -351,13 +485,21 @@
   )
   estimated <- rep(TRUE, length(parameters))
   estimated[which(is_log_sd)[at_boundary]] <- FALSE
+
+  # The components with a sampling variance, as positions in `vc`, and their
+  # log SDs, as positions in the parameters.
   interior <- which(!at_boundary)
+  log_sd_position <- which(is_log_sd)[interior]
+  if (is_gaussian) {
+    interior <- c(interior, n_re + 1L)
+    log_sd_position <- c(log_sd_position, which(names(parameters) == "betadisp"))
+  }
 
   hessian_result <- try(
     {
       hessian <- optimHess(parameters, fit$obj$fn, fit$obj$gr)
       estimated_vcov <- .invert_information(hessian[estimated, estimated, drop = FALSE])
-      log_sd_rows <- is_log_sd[estimated]
+      log_sd_rows <- match(log_sd_position, which(estimated))
       log_sd_vcov <- estimated_vcov[log_sd_rows, log_sd_rows, drop = FALSE]
       jacobian <- diag(2 * vc[interior], nrow = length(interior))
       jacobian %*% log_sd_vcov %*% jacobian
@@ -376,7 +518,7 @@
   } else {
     vcov_var[, ] <- 0
     vcov_var[interior, interior] <- hessian_result
-    if (fit$modelInfo$REML && !any(at_boundary)) {
+    if (!is_gaussian && fit$modelInfo$REML && !any(at_boundary)) {
       # With REML, the covariance of the SDs and the grand mean, in that
       # order. The grand mean is at its mode given the SDs, so its sampling
       # variance is its conditional variance plus the part that follows from

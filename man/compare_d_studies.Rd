@@ -10,7 +10,9 @@ compare_d_studies(
   d_sizes,
   d_design = NULL,
   d_nesting = NULL,
-  reference = NULL
+  reference = NULL,
+  cut_score = NULL,
+  cost = NULL
 )
 }
 \arguments{
@@ -22,7 +24,8 @@ G study may be omitted.}
 
 \item{d_sizes}{D-study sample sizes: a named list of numeric vectors for
 all combinations (F1 varies fastest), a data frame with one combination
-per row, or a named numeric vector for one D study.}
+per row, or a named numeric vector for one D study. A size of \code{Inf} gives
+the limit as the conditions of that facet grow.}
 
 \item{d_design}{The D-study design, one of the \code{design} values of
 \code{\link[=g_study]{g_study()}}. Defaults to the G-study design and may be more nested.}
@@ -31,37 +34,23 @@ per row, or a named numeric vector for one D study.}
 G study is recoded to a nested design. It is \code{"F2:F1"} for a nested
 G study.}
 
-\item{reference}{The number of the D study, its row in \code{scenarios}, with
-which the others are compared. The result then has the difference in G
-and in Phi of each D study from this one, with standard errors that
-account for the variance components the D studies share (see
-\code{\link[=compare_d_studies_general]{compare_d_studies_general()}}).}
+\item{reference}{Optional row number in \code{scenarios}, or a vector giving
+one reference row per scenario. The result includes differences in
+G and Phi from the specified rows and their standard errors.}
+
+\item{cut_score}{One cut score in score units for \code{Phi_lambda}.}
+
+\item{cost}{Optional one-sided formula that gives the cost of a D study
+from \code{F1} and \code{F2}, such as \code{~ 5 * F1 + F1 * F2} for a cost of 5 for each
+task and 1 for each rating. The result then has the \code{cost} of each D
+study, and \code{\link[=find_d_designs]{find_d_designs()}} takes a \code{budget}.}
 }
 \value{
-An object of class \code{d_study_comparison}, a list with the following
-elements:
-\describe{
-\item{\code{scenarios}}{A data frame with one row per D study. Columns
-contain the row number (\code{scenario}), facet sample sizes, estimates of
-\code{tau}, \code{delta}, \code{Delta}, \code{G}, and \code{Phi}, their \code{se_} columns,
-\code{se_available}, and \code{status} (\code{"ok"}, \code{"warning"}, or \code{"error"}) with
-the \code{warning} and \code{error} messages. See \code{\link[=d_study]{d_study()}} for the
-definitions of the variances and coefficients. From a G study with
-\code{method = "bayes"}, the estimates are posterior medians, the \code{se_}
-columns posterior standard deviations, and \code{lower_G}, \code{upper_G},
-\code{lower_Phi}, and \code{upper_Phi} the bounds of the credible intervals. With
-\code{reference}, \code{diff_G} and \code{diff_Phi} are the coefficients less those of
-the reference D study, with their \code{se_diff_} columns and, with
-\code{method = "bayes"}, \code{lower_diff_} and \code{upper_diff_} columns.}
-\item{\code{coefficient_draws}, \code{level}}{From a G study with
-\code{method = "bayes"}, a list with the matrix of posterior draws of \code{tau},
-\code{delta}, \code{Delta}, \code{G}, and \code{Phi} of each D study, and the level of the
-credible intervals.}
-\item{Design information}{\code{g_design}, \code{d_design},
-\code{d_nesting}, \code{universe_sizes},
-\code{facet_columns}, \code{fixed_facet}, and \code{reference}, which
-apply to all rows.}
-}
+A \code{d_study_comparison} with one row per design in \code{scenarios}.
+The size columns are \code{F1} and, when present, \code{F2}. Estimates, standard
+errors, differences and posterior draws are as in
+\code{\link[=compare_d_studies_general]{compare_d_studies_general()}}. Design information uses the keywords
+of \code{\link[=d_study]{d_study()}}, including \code{d_design}, \code{d_nesting} and \code{fixed_facet}.
 }
 \description{
 Evaluates combinations of facet sample sizes from one G study,
@@ -107,6 +96,8 @@ compare_d_studies(g_prt_fixed, universe_sizes = c(F2 = Inf), d_sizes = list(F2 =
 
 }
 \seealso{
-\code{\link[=find_d_designs]{find_d_designs()}} to select D studies that meet a target;
+\code{\link[=find_d_designs]{find_d_designs()}} to select D studies that meet a target or are
+within a budget; \code{\link[=combine_d_studies]{combine_d_studies()}} to compare D studies of different
+designs or universes of generalization;
 \code{\link[=compare_d_studies_general]{compare_d_studies_general()}} for the result of \code{\link[=g_study_general]{g_study_general()}}.
 }

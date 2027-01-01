@@ -46,24 +46,28 @@ plot.g_study <- function(x, ...) {
 #' size increases and each with its own line type and point shape, and a
 #' panel for each combination of sizes of the other facets. Otherwise one
 #' line joins the D studies in their order, each labeled with its sizes. With
-#' variables, the plot shows the composite.
+#' variables, the plot shows the composite. A D study with `Inf` for `facet`
+#' is the limit of its line and is drawn as a thin horizontal line.
 #'
 #' For `quantity = "delta"` or `"Delta"`, the plot shows the SD of relative
 #' or absolute error, sigma(delta) or sigma(Delta), in the units of the
 #' scores.
 #'
 #' For a selection from [find_d_designs()], the plot shows the selected
-#' coefficient with the target as a labeled dashed line and filled points for the
-#' D studies that meet it.
+#' coefficient or error SD with the target as a labeled dashed line and filled
+#' points for the D studies that meet it and are within the budget.
 #'
 #' @param x The object returned by [compare_d_studies()],
-#'   [compare_d_studies_general()], or [find_d_designs()].
-#' @param quantity `"G"`, `"Phi"`, `"EAP"` for a comparison that reports it,
-#'   `"delta"`, or `"Delta"`.
+#'   [compare_d_studies_general()], [combine_d_studies()], or
+#'   [find_d_designs()].
+#' @param quantity `"G"`, `"Phi"`, `"EAP"` or `"Phi_lambda"` for a comparison
+#'   that reports it, `"delta"`, or `"Delta"`.
 #' @param facet The size column on the horizontal axis. By default, the first
 #'   whose sizes vary.
 #' @param by The size column with a line for each of its sizes. By default,
-#'   the next whose sizes vary.
+#'   the next whose sizes vary. For a combined comparison, `"set"` gives a
+#'   line for each set of D studies, the default when one facet varies; with
+#'   more, the sets are panels.
 #' @param ... Not used.
 #'
 #' @returns A ggplot object, whose `data` holds the plotted estimates.
@@ -143,13 +147,6 @@ plot.d_study_selection <- function(x, facet = NULL, by = NULL, ...) {
       )
     )
   return(plot_theme)
-}
-
-.latent_caption <- function(family) {
-  if (.latent_response(family)) {
-    return("Logistic latent response scale.")
-  }
-  return(NULL)
 }
 
 # The type of each component, in the order of the G-study table, whose last
@@ -258,6 +255,7 @@ plot.d_study_selection <- function(x, facet = NULL, by = NULL, ...) {
     G = "G",
     Phi = expression(Phi),
     EAP = "EAP reliability",
+    Phi_lambda = expression(Phi(lambda)),
     delta = expression(sigma(delta)),
     Delta = expression(sigma(Delta))
   )
@@ -268,14 +266,10 @@ plot.d_study_selection <- function(x, facet = NULL, by = NULL, ...) {
 # with variables.
 .comparison_estimates <- function(comparison, quantity, selection) {
   scenarios <- comparison$scenarios
-  value <- scenarios[[quantity]]
-  estimates <- data.frame(scenario = scenarios$scenario)
-  if (quantity %in% c("delta", "Delta")) {
-    estimates$estimate <- sqrt(value)
-  } else {
-    estimates$estimate <- value
-  }
-  for (column in comparison$size_columns) {
+  estimates <- data.frame(
+    scenario = scenarios$scenario, estimate = .scenario_estimates(comparison, quantity)
+  )
+  for (column in c(comparison$size_columns, intersect("set", names(scenarios)))) {
     estimates[[column]] <- scenarios[[column]]
   }
   if (!is.null(selection)) {
@@ -283,6 +277,7 @@ plot.d_study_selection <- function(x, facet = NULL, by = NULL, ...) {
       ifelse(selection$meets_target, "Yes", "No"),
       levels = c("Yes", "No")
     )
+    estimates$selected <- scenarios$scenario %in% selection$designs$scenario
   }
   estimates <- estimates[is.finite(estimates$estimate), , drop = FALSE]
   rownames(estimates) <- NULL
@@ -291,22 +286,27 @@ plot.d_study_selection <- function(x, facet = NULL, by = NULL, ...) {
 
 .plot_comparison <- function(comparison, quantity, facet, by, selection) {
   scenarios <- comparison$scenarios
-  available <- c("G", "Phi", intersect("EAP", names(scenarios)), "delta", "Delta")
+  available <- c(
+    "G", "Phi", intersect(c("EAP", "Phi_lambda"), names(scenarios)), "delta", "Delta"
+  )
   if (length(quantity) != 1L || !(quantity %in% available)) {
     stop(
       "quantity must be one of ", paste0("\"", available, "\"", collapse = ", "), ".",
       call. = FALSE
     )
   }
+  # The sets of a combined comparison give lines or panels, as the sizes of
+  # a facet do.
   size_columns <- comparison$size_columns
+  line_columns <- c(size_columns, intersect("set", names(scenarios)))
   .check_size_argument(facet, "facet", size_columns)
-  .check_size_argument(by, "by", size_columns)
+  .check_size_argument(by, "by", line_columns)
   if (!is.null(facet) && identical(facet, by)) {
     stop("facet and by must be different size columns.", call. = FALSE)
   }
 
-  sizes <- scenarios[size_columns]
-  varying <- size_columns[vapply(
+  sizes <- scenarios[line_columns]
+  varying <- line_columns[vapply(
     sizes, function(column) length(unique(column)) > 1L, logical(1)
   )]
   crossed <- .sizes_cross(sizes[varying])
@@ -324,8 +324,9 @@ plot.d_study_selection <- function(x, facet = NULL, by = NULL, ...) {
   if (crossed) {
     if (is.null(facet)) {
       facet <- size_columns[1]
-      if (length(varying) > 0L) {
-        facet <- varying[1]
+      varying_sizes <- setdiff(varying, "set")
+      if (length(varying_sizes) > 0L) {
+        facet <- varying_sizes[1]
       }
     }
     if (is.null(by)) {
@@ -336,7 +337,7 @@ plot.d_study_selection <- function(x, facet = NULL, by = NULL, ...) {
     }
     panel_columns <- setdiff(varying, c(facet, by))
     plot_data$size <- plot_data[[facet]]
-    breaks <- sort(unique(plot_data$size))
+    breaks <- sort(unique(plot_data$size[is.finite(plot_data$size)]))
     break_labels <- breaks
     x_label <- .size_label(facet, facet_columns)
   } else {
@@ -350,13 +351,20 @@ plot.d_study_selection <- function(x, facet = NULL, by = NULL, ...) {
     plot_data$size <- match(plot_data$scenario, scenarios$scenario)
     breaks <- plot_data$size
     break_labels <- do.call(paste, c(plot_data[label_columns], sep = ", "))
-    x_label <- .size_labels(label_columns, facet_columns)
+    x_label <- NULL
+    if (!identical(label_columns, "set")) {
+      x_label <- .size_labels(setdiff(label_columns, "set"), facet_columns)
+    }
   }
   plot_data$panel <- .panel_labels(plot_data, panel_columns, facet_columns)
 
+  caption <- NULL
+  if (.latent_response(comparison$family)) {
+    caption <- "Logistic latent response scale."
+  }
   plot_object <- .plot_comparison_lines(
     plot_data, quantity, by, facet_columns, breaks, break_labels, x_label,
-    selection, .latent_caption(comparison$family)
+    selection, caption
   )
   return(plot_object)
 }
@@ -368,6 +376,9 @@ plot.d_study_selection <- function(x, facet = NULL, by = NULL, ...) {
     return(factor(rep("", nrow(plot_data))))
   }
   label_parts <- lapply(panel_columns, function(column) {
+    if (column == "set") {
+      return(plot_data$set)
+    }
     return(paste0(.size_name(column, facet_columns), " = ", plot_data[[column]]))
   })
   labels <- do.call(paste, c(label_parts, sep = ", "))
@@ -378,6 +389,9 @@ plot.d_study_selection <- function(x, facet = NULL, by = NULL, ...) {
                                    break_labels, x_label, selection, caption) {
   if (is.null(by)) {
     plot_data$line <- factor(rep("all", nrow(plot_data)))
+    legend_title <- NULL
+  } else if (by == "set") {
+    plot_data$line <- factor(plot_data$set, levels = unique(plot_data$set))
     legend_title <- NULL
   } else {
     plot_data$line <- factor(plot_data[[by]], levels = sort(unique(plot_data[[by]])))
@@ -392,18 +406,46 @@ plot.d_study_selection <- function(x, facet = NULL, by = NULL, ...) {
   # of the D studies that do not meet the target are open.
   plot_data$point_fill <- as.character(plot_data$line)
   if (!is.null(selection)) {
-    plot_data$point_fill[plot_data$meets_target %in% "No"] <- "open"
-    caption <- paste(c("Filled points meet the target.", caption), collapse = " ")
+    plot_data$point_fill[!plot_data$selected] <- "open"
+    filled_note <- "Filled points meet the target."
+    if (is.null(selection$target)) {
+      filled_note <- "Filled points are within the budget."
+    } else if (!is.null(selection$budget)) {
+      filled_note <- "Filled points meet the target within the budget."
+    }
+    caption <- paste(c(filled_note, caption), collapse = " ")
   }
   fill_values <- c(line_colors, open = "white")
 
+  # A D study with n' = Inf on the horizontal axis is the limit of its line,
+  # drawn as a thin horizontal line.
+  plot_data$limit <- is.infinite(plot_data$size)
+  limit_data <- plot_data[plot_data$limit, , drop = FALSE]
+  if (nrow(limit_data) > 0L) {
+    caption <- paste(
+      c("Thin horizontal lines are the limits as the number of conditions grows.", caption),
+      collapse = " "
+    )
+  }
+
   plot_object <- ggplot2::ggplot(
-    plot_data,
+    plot_data[!plot_data$limit, , drop = FALSE],
     ggplot2::aes(
       x = .data$size, y = .data$estimate, group = .data$line, colour = .data$line
     )
   )
-  if (!is.null(selection)) {
+  if (nrow(limit_data) > 0L) {
+    plot_object <- plot_object +
+      ggplot2::geom_hline(
+        data = limit_data,
+        ggplot2::aes(
+          yintercept = .data$estimate, colour = .data$line, linetype = .data$line
+        ),
+        linewidth = 0.3
+      )
+  }
+  has_target <- !is.null(selection$target)
+  if (has_target) {
     plot_object <- plot_object +
       ggplot2::geom_hline(
         yintercept = selection$target, linetype = "dashed",
@@ -429,8 +471,12 @@ plot.d_study_selection <- function(x, facet = NULL, by = NULL, ...) {
       colour = legend_title, linetype = legend_title, shape = legend_title,
       fill = legend_title
     )
-  if (!is.null(selection)) {
-    target_quantity <- switch(quantity, Phi = "Phi", EAP = '"EAP reliability"', "G")
+  if (has_target) {
+    target_quantity <- switch(
+      quantity,
+      Phi = "Phi", EAP = '"EAP reliability"', Phi_lambda = "Phi(lambda)",
+      delta = "sigma(delta)", Delta = "sigma(Delta)", "G"
+    )
     target_value <- format(selection$target, trim = TRUE, nsmall = 2)
     target_label <- paste0('"Target"~', target_quantity, '=="', target_value, '"')
     # Place the label toward the panel interior, including targets above or

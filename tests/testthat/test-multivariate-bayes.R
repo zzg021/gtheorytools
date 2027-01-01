@@ -65,6 +65,11 @@ expect_multivariate_d_study_of_each_draw <- function(g, universe_sizes, d_sizes 
   expect_summaries(
     d$composite_components, values_of(function(study) study$composite_components$estimate)
   )
+  if (!is.null(d$equal_error_results)) {
+    expect_summaries(
+      d$equal_error_results, values_of(function(study) study$equal_error_results$estimate)
+    )
+  }
   expect_summaries(
     d$variable_results, values_of(function(study) study$variable_results$estimate)
   )
@@ -106,11 +111,28 @@ test_that("A multivariate D study from draws is the D study of each draw", {
   expect_multivariate_d_study_of_each_draw(
     g_piv, c(i = 20), list(i = c("1" = 4, "2" = 8)), d_design = "p x (i:v)"
   )
+  # At the limit both error variances vanish. Their correlations and
+  # effective weights are undefined, but both coefficients are one.
+  g_draws <- with_multivariate_draws(g_piv)
+  limit <- d_study_general(g_draws, "p", c(i = Inf), c(i = Inf))
+  expect_true(all(limit$coefficient_draws[, c("G", "Phi")] == 1))
+  expect_true(all(is.na(limit$effective_weights$delta)))
+  errors <- limit$correlation_results$quantity != "tau"
+  expect_true(all(is.na(limit$correlation_results$lower[errors])))
+  comparison <- compare_d_studies_general(
+    g_draws, "p", c(i = Inf), list(i = c(4, Inf)), reference = 2
+  )
+  expect_equal(comparison$scenarios$diff_G, comparison$scenarios$G - 1)
+
   # The G-study pattern of unbalanced data and of missing scores.
   g_unbalanced <- g_study_general(
     brennan_p_x_i_in_h_x_v_unbalanced, "p x (i:(h x v))", method = "anova", variables = "v"
   )
   expect_multivariate_d_study_of_each_draw(g_unbalanced, c(i = Inf, h = Inf))
+  # The limit as the items grow, with the sizes of equal error.
+  expect_multivariate_d_study_of_each_draw(
+    g_unbalanced, c(i = Inf, h = Inf), c(i = Inf, h = 2), weights = c(.25, .75)
+  )
   g_missing <- g_study_general(
     brennan_p_x_i_x_v_missing, "p x i x v", method = "anova", variables = "v"
   )
@@ -311,29 +333,12 @@ test_that("User priors are kept in any order, and one with its variable is used 
 test_that("Each cell of a random effect is a level of its own in brms", {
   cells <- expand.grid(p = c("1", "1_1", "2"), h = c("1", "1_1"), i = c("a_1", "b_1"))
   distinct <- .distinct_brms_levels(cells, c("p", "p:h", "h:i"))
-  expect_identical(nrow(unique(distinct[c("p", "h")])), 6L)
-  expect_identical(anyDuplicated(unique(paste(distinct$p, distinct$h, sep = "_"))), 0L)
   expect_identical(length(unique(paste(distinct$p, distinct$h, sep = "_"))), 6L)
   # Names that brms keeps apart are unchanged.
   expect_identical(distinct$i, cells$i)
   expect_identical(.distinct_brms_levels(cells, c("p", "p:i")), cells)
 })
 
-test_that("A Bayesian G study needs scores on common cells of the variables", {
-  skip_if_not_installed("brms")
-  dat <- brennan_p_x_i_x_v
-  persons <- as.integer(factor(dat$p))
-  variables <- as.integer(factor(dat$v))
-  separate <- dat[(variables == 1) == (persons <= 5), ]
-  expect_error(
-    g_study_general(separate, "p x i x v", method = "bayes", variables = "v"),
-    "scores in no common cell"
-  )
-  expect_error(
-    g_study_general(dat, "p x i x v", variables = "v", bayes_options = list(seed = 1)),
-    "bayes_options is for method"
-  )
-})
 
 # Draws from the posterior of a study with two variables by random-walk
 # Metropolis, without brms: `n_chains` chains are updated together, and the

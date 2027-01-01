@@ -87,10 +87,24 @@ dense_setup <- function(dat, variable, effects, linked) {
   ))
 }
 
+# The dense fit starts with the variance of each variable's scores divided
+# equally among its effects, and covariances of zero.
 expect_dense_multivariate_reml <- function(g, dat, variable, effects, linked) {
   setup <- dense_setup(dat, variable, effects, linked)
   expect_identical(names(g$estimates), names(setup$g_matrices))
-  dense <- dense_multivariate_reml(setup$y, setup$x, setup$g_matrices, g$estimates)
+  score_variance <- tapply(setup$y, max.col(setup$x), var)
+  keys <- strsplit(names(setup$g_matrices), "|", fixed = TRUE)
+  start <- vapply(
+    keys,
+    function(key) {
+      if (key[[2]] != key[[3]]) {
+        return(0)
+      }
+      return(score_variance[[key[[2]]]] / length(effects))
+    },
+    numeric(1)
+  )
+  dense <- dense_multivariate_reml(setup$y, setup$x, setup$g_matrices, start)
   expect_lt(max(abs(g$estimates - dense$estimates)), 1e-4 * max(abs(dense$estimates)))
   expect_lt(max(abs(g$estimate_vcov - dense$vcov)), 1e-3 * max(abs(dense$vcov)))
 }

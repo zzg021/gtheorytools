@@ -194,11 +194,16 @@
 # of draws.
 .draw_intervals <- function(draws, level) {
   tail_probability <- (1 - level) / 2
-  result <- data.frame(
-    lower = apply(draws, 2, quantile, probs = tail_probability),
-    upper = apply(draws, 2, quantile, probs = 1 - tail_probability)
-  )
-  rownames(result) <- NULL
+  probabilities <- c(tail_probability, 1 - tail_probability)
+  bounds <- vapply(seq_len(ncol(draws)), function(k) {
+    values <- draws[, k]
+    # A zero error variance leaves its correlations and shares undefined.
+    if (all(is.na(values))) {
+      return(c(NA_real_, NA_real_))
+    }
+    return(quantile(values, probs = probabilities, names = FALSE))
+  }, numeric(2))
+  result <- data.frame(lower = bounds[1, ], upper = bounds[2, ])
   return(result)
 }
 

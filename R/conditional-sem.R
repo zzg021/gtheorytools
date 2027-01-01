@@ -127,9 +127,7 @@
 
   if (is.null(d_study_result$d_sizes)) {
     components <- d_study_result$d_mean_results
-    has_object <- vapply(
-      components$effect, function(effect) object %in% .parse_effect(effect), logical(1)
-    )
+    has_object <- .contains_facet(components$effect, object)
     if (any(components$delta_weight[!has_object] != 0)) {
       return("none")
     }
@@ -386,8 +384,8 @@ conditional_sem <- function(d_study_result) {
   general <- if (is_keyword) d_study_result$general else d_study_result
   if (is.null(general$scores)) {
     stop(
-      "d_study_result holds no scores: it is from an earlier version of ",
-      "gtheorytools. Run the G study and the D study again.",
+      "d_study_result holds no scores: its G study is from mean squares or ",
+      "variance components.",
       call. = FALSE
     )
   }
