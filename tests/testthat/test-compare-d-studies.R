@@ -102,6 +102,84 @@ test_that("Each candidate keeps its own errors and warnings", {
   )
 })
 
+# For tau = a'theta and an error variance e'theta, the coefficient
+# tau / (tau + e'theta) and its derivatives in theta.
+coefficient_by_hand <- function(theta, a, e) {
+  tau <- sum(a * theta)
+  total <- tau + sum(e * theta)
+  return(list(estimate = tau / total, gradient = a / total - tau * (a + e) / total^2))
+}
+
+# Rows t, r of p x t x r with N'_t = 20 and N'_r infinite, as random crossed
+# facets or with raters nested within tasks, from the weights of the G-study
+# components in tau, delta, and Delta.
+ex7_coefficients_by_hand <- function(theta, t, r, nested) {
+  pr_divisor <- if (nested) t * r else r
+  a <- c(p = 1, t = 0, r = 0, pt = 1 / 20, pr = 0, tr = 0, ptr = 0)
+  delta <- c(0, 0, 0, 1 / t - 1 / 20, 1 / pr_divisor, 0, 1 / (t * r))
+  Delta <- delta + c(0, 1 / t - 1 / 20, 1 / pr_divisor, 0, 0, 1 / (t * r), 0)
+  return(list(
+    G = coefficient_by_hand(theta, a, delta), Phi = coefficient_by_hand(theta, a, Delta)
+  ))
+}
+
+test_that("Differences from a reference have the SEs of hand derivatives", {
+  g <- make_ex7_result()
+  theta <- g$variance_component
+  sizes <- data.frame(t = c(2, 5, 10, 4), r = c(5, 2, 1, 4))
+  for (nested in c(FALSE, TRUE)) {
+    comparison <- suppressWarnings(compare_d_studies_general(
+      g, "p", c(t = 20, r = Inf), sizes,
+      d_design = if (nested) "p x (r:t)" else "p x t x r", reference = 2
+    ))
+    by_hand <- Map(function(t, r) ex7_coefficients_by_hand(theta, t, r, nested), sizes$t, sizes$r)
+    for (quantity in c("G", "Phi")) {
+      for (row in 1:4) {
+        candidate <- by_hand[[row]][[quantity]]
+        reference <- by_hand[[2]][[quantity]]
+        gradient <- candidate$gradient - reference$gradient
+        expect_equal(
+          comparison$scenarios[[paste0("diff_", quantity)]][row],
+          candidate$estimate - reference$estimate
+        )
+        expect_equal(
+          comparison$scenarios[[paste0("se_diff_", quantity)]][row],
+          sqrt(drop(gradient %*% g$variance_component_vcov %*% gradient))
+        )
+      }
+    }
+  }
+})
+
+test_that("Differences need a reference that is one of the D studies", {
+  g <- make_ex7_result()
+  universe <- c(t = 5, r = Inf)
+  sizes <- data.frame(t = c(2, 6, 4), r = c(5, 2, 4))
+  difference_columns <- c("diff_G", "se_diff_G", "diff_Phi", "se_diff_Phi")
+
+  # The second D study has n' > N' and fails.
+  comparison <- suppressWarnings(compare_d_studies_general(g, "p", universe, sizes, reference = 1))
+  expect_true(all(is.na(comparison$scenarios[2, difference_columns])))
+  expect_false(anyNA(comparison$scenarios[c(1, 3), difference_columns]))
+  comparison <- suppressWarnings(compare_d_studies_general(g, "p", universe, sizes, reference = 2))
+  expect_true(all(is.na(comparison$scenarios[, difference_columns])))
+
+  # Without the covariance matrix of the G-study components the differences
+  # have NA standard errors.
+  g_no_se <- g
+  g_no_se$variance_component_vcov[] <- NA_real_
+  comparison <- compare_d_studies_general(g_no_se, "p", universe, sizes[c(1, 3), ], reference = 1)
+  expect_equal(comparison$scenarios$diff_G, comparison$scenarios$G - comparison$scenarios$G[1])
+  expect_equal(is.na(comparison$scenarios$se_diff_G), c(FALSE, TRUE))
+
+  for (reference in list(0, 4, 1.5, "1", c(1, 2), NA)) {
+    expect_error(
+      compare_d_studies_general(g, "p", universe, sizes, reference = reference),
+      "a whole number from 1 to 3"
+    )
+  }
+})
+
 test_that("Comparisons keep the sizes of a facet fixed in the G study", {
   g <- g_study_general(brennan_p_x_r_in_t, design = "p x (r:t)", fixed = "t", method = "anova")
   comparison <- compare_d_studies_general(g, "p", c(r = Inf), list(r = c(2, 4)))

@@ -130,18 +130,32 @@
   return(NA_real_)
 }
 
+# The columns of a comparison that hold the credible intervals of G and Phi
+# and, with variables, their ANOVA estimates. Each value is the column of the
+# table of coefficients that it comes from.
+.draw_columns <- function(multivariate) {
+  sources <- c(lower = "lower", upper = "upper")
+  if (multivariate) {
+    sources <- c(sources, anova = "anova_estimate")
+  }
+  result <- rep(sources, times = 2)
+  names(result) <- paste0(names(sources), "_", rep(c("G", "Phi"), each = length(sources)))
+  return(result)
+}
+
 # The estimates and standard errors of each variable in each D study of a
 # comparison, one row for each scenario and variable. `variable_results`
-# holds the table of each D study, NULL for one that failed.
-.variable_scenarios <- function(variable_results, variable_levels, quantities) {
+# holds the table of each D study, NULL for one that failed, and
+# `draw_columns` the result of .draw_columns(), or NULL.
+.variable_scenarios <- function(variable_results, variable_levels, quantities, draw_columns) {
   n_candidates <- length(variable_results)
   n_variables <- length(variable_levels)
   result <- data.frame(
     scenario = rep(seq_len(n_candidates), each = n_variables),
     variable = rep(variable_levels, n_candidates)
   )
-  for (quantity in c(quantities, paste0("se_", quantities))) {
-    result[[quantity]] <- rep(NA_real_, nrow(result))
+  for (column in c(quantities, paste0("se_", quantities), names(draw_columns))) {
+    result[[column]] <- rep(NA_real_, nrow(result))
   }
   for (i in seq_len(n_candidates)) {
     estimates <- variable_results[[i]]
@@ -156,8 +170,28 @@
       result[[quantity]][rows] <- estimates$estimate[k]
       result[[paste0("se_", quantity)]][rows] <- estimates$standard_error[k]
     }
+    for (column in names(draw_columns)) {
+      quantity <- sub(".*_", "", column)
+      k <- match(
+        paste(variable_levels, quantity), paste(estimates$variable, estimates$quantity)
+      )
+      result[[column]][rows] <- estimates[[draw_columns[[column]]]][k]
+    }
   }
   return(result)
+}
+
+# The reference D study of a comparison is given by its row number.
+.check_reference <- function(reference, n_candidates) {
+  if (!is.numeric(reference) || length(reference) != 1L ||
+      !(reference %in% seq_len(n_candidates))) {
+    stop(
+      "reference must be the scenario number of one D study, a whole number ",
+      "from 1 to ", n_candidates, ".",
+      call. = FALSE
+    )
+  }
+  return(invisible(NULL))
 }
 
 #' Compare D Studies from `g_study_general()` at Different Sample Sizes
@@ -173,6 +207,22 @@
 #' @param weights For a G study with variables, the weights of the variables
 #'   in the composite, in the order of the variables or named by them, used
 #'   in every row.
+#' @param reference The number of the D study, its row in `scenarios`, with
+#'   which the others are compared. The result then has the difference in G
+#'   and in Phi of each D study from this one, with standard errors.
+#'
+#' @section Differences from a reference D study:
+#' The D studies of a comparison use the same estimated variance components,
+#' so their coefficients are correlated, and the standard error of a
+#' difference is often much smaller than those of the two coefficients. With
+#' \eqn{\mathbf g_1}{g1} and \eqn{\mathbf g_0}{g0} the derivatives of a
+#' coefficient with respect to the estimated components in a D study and in
+#' the reference, and \eqn{V} the covariance matrix of the estimates, the
+#' delta method gives
+#' \deqn{SE = \sqrt{(\mathbf g_1 - \mathbf g_0)^\top V
+#'   (\mathbf g_1 - \mathbf g_0)}.}{SE = sqrt((g1 - g0)' V (g1 - g0)).}
+#' From a G study with `method = "bayes"`, the difference is computed for each
+#' posterior draw.
 #'
 #' @section Multivariate G studies:
 #' For a G study with `variables`, each row is the D study of the composite
@@ -200,20 +250,24 @@
 #'     `i_b`. From a G study with `method = "bayes"`, the estimates are
 #'     posterior medians, the `se_` columns posterior standard deviations, and
 #'     `lower_G`, `upper_G`, `lower_Phi`, and `upper_Phi` the bounds of the
-#'     credible intervals.}
+#'     credible intervals; with variables, `anova_G` and `anova_Phi` are the
+#'     ANOVA estimates. With `reference`, `diff_G` and `diff_Phi` are the
+#'     coefficients less those of the reference D study, with their
+#'     `se_diff_` columns and, with `method = "bayes"`, `lower_diff_` and
+#'     `upper_diff_` columns.}
 #'   \item{\code{variable_scenarios}}{With variables, a data frame with one
 #'     row for each D study and variable: `scenario`, `variable`, and the
-#'     estimates and `se_` columns of that variable.}
+#'     same estimates and other columns for that variable.}
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
 #'     `method = "bayes"`, a list with the matrix of posterior draws of `tau`,
-#'     `delta`, `Delta`, `G`, and `Phi` of each D study, and the level of the
-#'     credible intervals.}
+#'     `delta`, `Delta`, `G`, and `Phi` of each D study, those of the
+#'     composite with variables, and the level of the credible intervals.}
 #'   \item{Design information}{\code{g_design}, \code{d_design},
 #'     \code{object_of_measurement}, \code{universe_sizes},
 #'     \code{size_columns} (the names of the size columns of `scenarios`),
-#'     \code{facet_columns}, \code{fixed_facets}, and \code{family}, which
-#'     apply to all rows; with variables, also \code{variable_facet},
-#'     \code{variable_levels}, and \code{weights}.}
+#'     \code{facet_columns}, \code{fixed_facets}, \code{family}, and
+#'     \code{reference}, which apply to all rows; with variables, also
+#'     \code{variable_facet}, \code{variable_levels}, and \code{weights}.}
 #' }
 #' @seealso [find_d_designs()] to select D studies that meet a target.
 #'
@@ -234,6 +288,14 @@
 #'   g_prt, object_of_measurement = "p",
 #'   universe_sizes = c(r = Inf, t = Inf),
 #'   d_sizes = data.frame(r = c(12, 6, 4, 3, 2, 2), t = 1:6)
+#' )
+#'
+#' # The same D studies, each compared with the third, 3 tasks with 4 raters.
+#' compare_d_studies_general(
+#'   g_prt, object_of_measurement = "p",
+#'   universe_sizes = c(r = Inf, t = Inf),
+#'   d_sizes = data.frame(r = c(12, 6, 4, 3, 2, 2), t = 1:6),
+#'   reference = 3
 #' )
 #'
 #' # Tasks fixed in the G study: the task sizes can be omitted (Table 4.8).
@@ -271,7 +333,7 @@
 #' @export
 compare_d_studies_general <- function(g_study_result, object_of_measurement,
                                       universe_sizes, d_sizes, d_design = NULL,
-                                      weights = NULL) {
+                                      weights = NULL, reference = NULL) {
   multivariate <- inherits(g_study_result, "g_study_multivariate")
   if (multivariate) {
     variable <- g_study_result$variable_facet
@@ -297,6 +359,9 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
       ))
     }
     results_table <- "composite_results"
+    combination_vcov <- function(weights) {
+      return(.combination_vcov(g_study_result, weights))
+    }
   } else {
     if (!is.null(weights)) {
       stop(
@@ -319,9 +384,18 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
       return(.evaluate_d_study(prepared, unlist(candidates[i, , drop = FALSE])))
     }
     results_table <- "coefficient_results"
+    combination_vcov <- function(weights) {
+      if (!prepared$se_available) {
+        return(matrix(NA_real_, nrow(weights), nrow(weights)))
+      }
+      return(weights %*% prepared$single_obs_cov %*% t(weights))
+    }
   }
 
   n_candidates <- nrow(candidates)
+  if (!is.null(reference)) {
+    .check_reference(reference, n_candidates)
+  }
   quantities <- c("tau", "delta", "Delta", "G", "Phi")
   eap_note <- NULL
   if (has_eap) {
@@ -337,9 +411,23 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
   scenarios$se_available <- rep(FALSE, n_candidates)
   has_draws <- !is.null(g_study_result$variance_component_draws)
   coefficient_draws <- NULL
+  draw_columns <- NULL
   if (has_draws) {
     coefficient_draws <- vector("list", n_candidates)
-    for (column in c("lower_G", "upper_G", "lower_Phi", "upper_Phi")) {
+    draw_columns <- .draw_columns(multivariate)
+    for (column in names(draw_columns)) {
+      scenarios[[column]] <- rep(NA_real_, n_candidates)
+    }
+  }
+  if (!is.null(reference)) {
+    difference_columns <- c("diff_G", "se_diff_G", "diff_Phi", "se_diff_Phi")
+    if (has_draws) {
+      difference_columns <- c(
+        "diff_G", "se_diff_G", "lower_diff_G", "upper_diff_G",
+        "diff_Phi", "se_diff_Phi", "lower_diff_Phi", "upper_diff_Phi"
+      )
+    }
+    for (column in difference_columns) {
       scenarios[[column]] <- rep(NA_real_, n_candidates)
     }
   }
@@ -348,6 +436,7 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
   scenarios$error <- rep("", n_candidates)
 
   variable_results <- vector("list", n_candidates)
+  coefficient_gradients <- vector("list", n_candidates)
   warning_messages <- character(0)
   record_warning <- function(w) {
     warning_messages <<- c(warning_messages, conditionMessage(w))
@@ -370,6 +459,7 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
     }
     estimates <- result[[results_table]]
     variable_results[i] <- list(result$variable_results)
+    coefficient_gradients[[i]] <- result$coefficient_gradients
     for (quantity in quantities) {
       k <- match(quantity, estimates$quantity)
       scenarios[[quantity]][i] <- estimates$estimate[k]
@@ -378,11 +468,56 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
     scenarios$se_available[i] <- all(is.finite(estimates$standard_error))
     if (has_draws) {
       coefficient_draws[[i]] <- result$coefficient_draws
-      for (quantity in c("G", "Phi")) {
-        k <- match(quantity, estimates$quantity)
-        scenarios[[paste0("lower_", quantity)]][i] <- estimates$lower[k]
-        scenarios[[paste0("upper_", quantity)]][i] <- estimates$upper[k]
+      for (column in names(draw_columns)) {
+        k <- match(sub(".*_", "", column), estimates$quantity)
+        scenarios[[column]][i] <- estimates[[draw_columns[[column]]]][k]
       }
+    }
+  }
+
+  # The differences from the reference, for the D studies without an error.
+  compared <- integer(0)
+  if (!is.null(reference) && scenarios$status[reference] != "error") {
+    compared <- setdiff(which(scenarios$status != "error"), reference)
+    scenarios[reference, difference_columns] <- 0
+  }
+  for (i in compared) {
+    if (has_draws) {
+      difference_draws <- coefficient_draws[[i]][, c("G", "Phi")] -
+        coefficient_draws[[reference]][, c("G", "Phi")]
+      differences <- data.frame(
+        quantity = c("G", "Phi"),
+        estimate = unname(.draw_medians(difference_draws)),
+        standard_error = unname(apply(difference_draws, 2, sd))
+      )
+      differences <- .add_intervals(
+        differences, difference_draws, g_study_result$bayes_settings$level
+      )
+      for (k in 1:2) {
+        quantity <- differences$quantity[k]
+        scenarios[[paste0("diff_", quantity)]][i] <- differences$estimate[k]
+        scenarios[[paste0("se_diff_", quantity)]][i] <- differences$standard_error[k]
+        scenarios[[paste0("lower_diff_", quantity)]][i] <- differences$lower[k]
+        scenarios[[paste0("upper_diff_", quantity)]][i] <- differences$upper[k]
+      }
+      next
+    }
+    warning_messages <- character(0)
+    standard_errors <- withCallingHandlers(
+      .difference_standard_errors(
+        coefficient_gradients[[i]], coefficient_gradients[[reference]], combination_vcov
+      ),
+      warning = record_warning
+    )
+    for (quantity in c("G", "Phi")) {
+      scenarios[[paste0("diff_", quantity)]][i] <-
+        scenarios[[quantity]][i] - scenarios[[quantity]][reference]
+      scenarios[[paste0("se_diff_", quantity)]][i] <- standard_errors[[quantity]]
+    }
+    if (length(warning_messages) > 0L) {
+      row_warnings <- c(scenarios$warning[i], unique(warning_messages))
+      scenarios$warning[i] <- paste(row_warnings[nzchar(row_warnings)], collapse = "\n")
+      scenarios$status[i] <- "warning"
     }
   }
 
@@ -405,11 +540,12 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
     family = g_study_result$family,
     eap_note = eap_note,
     coefficient_draws = coefficient_draws,
-    level = g_study_result$bayes_settings$level
+    level = g_study_result$bayes_settings$level,
+    reference = reference
   )
   if (multivariate) {
     result$variable_scenarios <- .variable_scenarios(
-      variable_results, variable_levels, quantities
+      variable_results, variable_levels, quantities, draw_columns
     )
     result$variable_facet <- variable
     result$variable_levels <- variable_levels
@@ -479,7 +615,8 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
 .print_scenarios <- function(x, facets, digits, row.names, ...) {
   columns <- c("scenario", facets, "G", "Phi", intersect("EAP", names(x$scenarios)))
   if (!is.null(x$coefficient_draws)) {
-    columns <- c("scenario", facets, "G", "lower_G", "upper_G", "Phi", "lower_Phi", "upper_Phi")
+    shown <- c("G", "lower_G", "upper_G", "anova_G", "Phi", "lower_Phi", "upper_Phi", "anova_Phi")
+    columns <- c("scenario", facets, intersect(shown, names(x$scenarios)))
   }
   if (any(x$scenarios$status != "ok")) {
     columns <- c(columns, "status")
@@ -489,13 +626,44 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
     cat("G and Phi are posterior medians, with ", 100 * x$level,
         "% equal-tailed credible intervals.\n", sep = "")
   }
+  if ("anova_G" %in% names(x$scenarios)) {
+    cat("anova_G and anova_Phi are the ANOVA estimates.\n")
+  }
   if (!is.null(x$eap_note)) {
     cat(x$eap_note, "\n", sep = "")
+  }
+  if (!is.null(x$reference)) {
+    .print_differences(x, facets, digits, row.names, ...)
   }
   n_missing_se <- sum(x$scenarios$status != "error" & !x$scenarios$se_available)
   if (n_missing_se > 0L) {
     cat("SEs are unavailable for some or all quantities in ", n_missing_se,
         " scenarios.\n", sep = "")
+  }
+  return(invisible(NULL))
+}
+
+# The printed differences of G and Phi from those of the reference D study.
+.print_differences <- function(x, facets, digits, row.names, ...) {
+  reference_sizes <- x$scenarios[x$reference, facets, drop = FALSE]
+  cat(
+    "\nDifferences from scenario ", x$reference, " (",
+    paste(facets, "=", format(reference_sizes), collapse = ", "), "):\n",
+    sep = ""
+  )
+  columns <- c("diff_G", "se_diff_G", "diff_Phi", "se_diff_Phi")
+  if (!is.null(x$coefficient_draws)) {
+    columns <- c(
+      "diff_G", "lower_diff_G", "upper_diff_G", "diff_Phi", "lower_diff_Phi", "upper_diff_Phi"
+    )
+  }
+  print(
+    x$scenarios[, c("scenario", facets, columns), drop = FALSE],
+    digits = digits, row.names = row.names, ...
+  )
+  if (!is.null(x$coefficient_draws)) {
+    cat("Differences are posterior medians, with ", 100 * x$level,
+        "% equal-tailed credible intervals.\n", sep = "")
   }
   return(invisible(NULL))
 }

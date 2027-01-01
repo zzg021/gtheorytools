@@ -180,15 +180,17 @@ test_that("compare_d_studies() varies F1 fastest and works with find_d_designs()
   )
   g_general <- g_study_general(brennan_p_x_r_in_t, design = "p x (r:t)", method = "anova")
   keyword <- compare_d_studies(
-    g, universe_sizes = c(F1 = Inf, F2 = Inf), d_sizes = list(F1 = 1:3, F2 = c(2, 4))
+    g, universe_sizes = c(F1 = Inf, F2 = Inf), d_sizes = list(F1 = 1:3, F2 = c(2, 4)),
+    reference = 2
   )
   general <- compare_d_studies_general(
     g_general, object_of_measurement = "p", universe_sizes = c(r = Inf, t = Inf),
-    d_sizes = data.frame(t = rep(1:3, 2), r = rep(c(2, 4), each = 3))
+    d_sizes = data.frame(t = rep(1:3, 2), r = rep(c(2, 4), each = 3)), reference = 2
   )
   expect_equal(keyword$scenarios$F1, rep(1:3, 2))
   expect_equal(keyword$scenarios$F2, rep(c(2, 4), each = 3))
-  expect_equal(keyword$scenarios[c("G", "Phi", "se_G")], general$scenarios[c("G", "Phi", "se_G")])
+  columns <- c("G", "Phi", "se_G", "diff_G", "se_diff_G", "diff_Phi", "se_diff_Phi")
+  expect_equal(keyword$scenarios[columns], general$scenarios[columns])
   expect_equal(
     find_d_designs(keyword, "G", 0.6)$designs$scenario,
     find_d_designs(general, "G", 0.6)$designs$scenario

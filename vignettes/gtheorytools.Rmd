@@ -428,6 +428,27 @@ With 12 ratings per person, moving from three tasks with four raters each
 to six tasks with two raters each raises $G$ from .55 to .62 and $\Phi$
 from .46 to .54. The five-task design uses only 10 ratings.
 
+### Compare each design with a reference
+
+The G study used three tasks with four raters each, the third design. Set
+`reference` to its row number to see how much each of the other designs
+would change $G$ and $\Phi$.
+
+```{r reference-prt}
+compare_d_studies(
+  g_prt,
+  universe_sizes = c(F1 = Inf, F2 = Inf),
+  d_sizes = data.frame(F1 = 1:6, F2 = c(12, 6, 4, 3, 2, 2)),
+  reference = 3
+)
+```
+
+Six tasks with two raters each raise $G$ by .067, with a standard error of
+.037. The standard error of each $G$ is about .25. All the designs use the
+same estimated variance components, so their coefficients rise and fall
+together, and a difference between two designs is estimated much more
+precisely than either coefficient.
+
 ### Keep the designs that meet a target
 
 Use `find_d_designs()` to select designs with $G \geq .55$.

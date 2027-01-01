@@ -67,6 +67,8 @@ mean-score component estimates as one-row matrices.}
 \code{d_mean_vcov}}{Covariance matrices for the corresponding component
 estimates. \code{single_obs_vcov} and \code{d_mean_vcov} are \code{NULL} when
 \code{se_available} is \code{FALSE}.}
+\item{\code{coefficient_gradients}}{A matrix with the derivatives of G
+and Phi with respect to the single-observation components.}
 \item{Design information}{\code{g_design}, \code{d_design},
 \code{object_of_measurement}, \code{component_mapping},
 \code{universe_sizes}, \code{d_sizes}, \code{facet_status}, and
@@ -87,11 +89,20 @@ covariances over the variables, with standard errors in
 \item{\code{variable_results}}{A data frame with \code{tau}, \code{delta},
 \code{Delta}, \code{G}, and \code{Phi} for each variable, with standard errors.}
 \item{\code{composite_results}}{A data frame with the same quantities
-for the composite, with standard errors.}
+for the composite, with standard errors. From a G study with
+\code{method = "bayes"}, this table and \code{variable_results} have the bounds of
+the credible intervals, \code{lower} and \code{upper}, the ANOVA estimates,
+\code{anova_estimate}, and the medians under other priors, \code{lkj_2} and
+\code{half_normal}.}
+\item{\code{coefficient_gradients}}{A matrix with the derivatives of G
+and Phi of the composite with respect to the variances and covariances
+estimated in the G study.}
 \item{\code{composite_components}}{A data frame with the composite of
 each effect and its standard error.}
 \item{\code{effective_weights}}{A data frame with the weight of each
-variable and its share of the composite \code{tau}, \code{delta}, and \code{Delta}.}
+variable and its share of the composite \code{tau}, \code{delta}, and \code{Delta},
+with the bounds of the credible intervals from a G study with
+\code{method = "bayes"}.}
 \item{\code{d_mean_matrices}, \code{d_mean_se_matrices}}{For each
 D-study effect, the matrix of mean-score components over the variables
 and the matrix of their standard errors.}
@@ -99,6 +110,18 @@ and the matrix of their standard errors.}
 of unbalanced data, for each effect the matrix of divisors of the
 G-study components and the matrix of the shares of the mean-score
 components in relative error.}
+\item{\code{covariance_results}, \code{correlation_results}}{From a G
+study with \code{method = "bayes"}, data frames with the elements of \code{tau},
+\code{delta}, and \code{Delta} and their correlations, with the columns of
+\code{composite_results}.}
+\item{\code{d_mean_correlation_matrices}}{From a G study with
+\code{method = "bayes"}, the median correlations of each D-study effect.}
+\item{\code{coefficient_draws}, \code{variable_coefficient_draws},
+\code{level}, \code{anova_message}}{From a G study with
+\code{method = "bayes"}, the posterior draws of \code{tau}, \code{delta}, \code{Delta}, \code{G},
+and \code{Phi} of the composite, a list with those of each variable, the
+level of the credible intervals, and, without ANOVA estimates, the
+reason.}
 \item{Design information}{\code{g_design}, \code{d_design},
 \code{object_of_measurement}, \code{variable_facet},
 \code{variable_levels}, \code{component_mapping}, \code{weights},
@@ -188,6 +211,11 @@ each effect is computed from the estimates as computed and set to zero
 when below zero.
 The effective weight of a variable is its share of the composite variance
 (Eq. 10.34).
+
+From a G study with \code{method = "bayes"}, every quantity is computed for each
+posterior draw and summarized by its median, with the D study of the ANOVA
+estimates beside it and its medians under two other priors (see Bayesian
+multivariate estimates in \code{\link[=g_study_general]{g_study_general()}}).
 }
 
 \section{Dichotomous and ordinal scores}{

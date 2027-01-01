@@ -16,8 +16,8 @@ or raters you need.
 - Fit [logit models for dichotomous scores and cumulative logit models for
   ordinal scores](https://zzg021.github.io/gtheorytools/articles/dichotomous-ordinal.html).
 
-For continuous scores, choose REML or ANOVA. Univariate studies also
-support Bayesian estimation.
+For continuous scores, choose REML, ANOVA, or Bayesian estimation, in
+univariate and multivariate studies.
 
 ## Installation
 

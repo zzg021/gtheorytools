@@ -301,6 +301,17 @@
   return(list(absolute = absolute, relative = relative, n_conditions = n_conditions))
 }
 
+# Composites of the variances and covariances of each effect and of their
+# parts in relative error, a row for each set of estimates. A composite below
+# zero is set to zero. An effect nested within v has variances only, so its
+# part in relative error is at most its composite.
+.bounded_composites <- function(composites, nested_effects) {
+  result <- pmax(composites, 0)
+  nested_relative <- paste(nested_effects, "(relative)", recycle0 = TRUE)
+  result[, nested_relative] <- pmin(result[, nested_relative], result[, nested_effects])
+  return(result)
+}
+
 # The D study of a G study with variables. Without d_sizes, a G study of
 # unbalanced data gives the D study that repeats its pattern of scores.
 .multivariate_d_study <- function(g_study_result, object_of_measurement, universe_sizes,
@@ -482,6 +493,7 @@
   pair_index <- .element_index("pair", "pair", n_variables)
   quantity_matrices <- list()
   quantity_se_matrices <- list()
+  quantity_weights <- list()
   for (quantity in names(quantity_shares)) {
     sum_weights <- matrix(
       0, nrow(pair_index), length(keys),
@@ -492,7 +504,8 @@
       sum_weights[row, in_pair] <- quantity_shares[[quantity]][in_pair]
     }
     values <- as.vector(sum_weights %*% elements)
-    sum_vcov <- .combination_vcov(g_study_result, sum_weights %*% element_weights)
+    quantity_weights[[quantity]] <- sum_weights %*% element_weights
+    sum_vcov <- .combination_vcov(g_study_result, quantity_weights[[quantity]])
     sum_se <- .standard_errors(
       diag(sum_vcov), .element_labels(quantity, pair_index, variable_levels)
     )
@@ -518,8 +531,7 @@
   variable_results <- do.call(rbind, variable_results)
 
   # Each composite and its part in relative error use the estimates as
-  # computed, set to zero when below zero. A nested effect has variances
-  # only, so its relative-error part is at most its composite.
+  # computed.
   composite_weights <- matrix(
     0, length(d_effects), length(keys), dimnames = list(d_effects, keys)
   )
@@ -534,16 +546,10 @@
   rownames(relative_weights) <- paste(error_effects, "(relative)")
   composite_estimate_weights <- rbind(composite_weights, relative_weights) %*% element_weights
   composite_computed <- as.vector(composite_estimate_weights %*% estimates)
-  composite_values <- pmax(composite_computed, 0)
-  names(composite_values) <- rownames(composite_estimate_weights)
-  is_nested <- !(error_effects %in% d_linked_effects)
-  nested_effects <- error_effects[is_nested]
-  nested_relative <- rownames(relative_weights)[is_nested]
-  composite_values[nested_relative] <- pmin(
-    composite_values[nested_relative], composite_values[nested_effects]
-  )
-  composite_mean <- matrix(
-    composite_values, 1, dimnames = list(NULL, names(composite_values))
+  nested_effects <- setdiff(error_effects, d_linked_effects)
+  composite_mean <- .bounded_composites(
+    matrix(composite_computed, 1, dimnames = list(NULL, rownames(composite_estimate_weights))),
+    nested_effects
   )
   is_relative <- seq_along(composite_computed) > length(d_effects)
   composite_delta_weight <- as.numeric(is_relative)
@@ -567,6 +573,13 @@
     composite_mean, object_of_measurement, composite_estimate_weights, g_study_result,
     "of the composite", composite_delta_weight, composite_Delta_weight
   )
+
+  # The derivatives of G and Phi of the composite in the G-study estimates.
+  composite_coefficient_weights <- .g_coefficient_weights(
+    composite_mean, object_of_measurement, composite_delta_weight, composite_Delta_weight
+  )$weights
+  coefficient_gradients <- composite_coefficient_weights[c("G", "Phi"), , drop = FALSE] %*%
+    composite_estimate_weights
 
   # The share of each variable in w'Sigma w (Brennan 2001, Eq. 10.34).
   effective_weights <- data.frame(variable = variable_levels, weight = unname(weights))
@@ -622,10 +635,34 @@
     variable_results = variable_results,
     composite_components = composite_components,
     composite_results = composite_results,
+    coefficient_gradients = coefficient_gradients,
     effective_weights = effective_weights
   )
   class(result) <- "d_study_multivariate"
-  return(result)
+  if (is.null(g_study_result$variance_component_draws)) {
+    return(result)
+  }
+
+  # From a Bayesian G study, each quantity is computed for every draw, with
+  # the D study of the ANOVA estimates beside it.
+  maps <- list(
+    index = index,
+    element_weights = element_weights,
+    quantity_weights = quantity_weights,
+    delta_share = delta_share,
+    composite_weights = composite_estimate_weights,
+    composite_delta_weight = composite_delta_weight,
+    composite_Delta_weight = composite_Delta_weight,
+    nested_effects = nested_effects
+  )
+  anova <- NULL
+  if (!is.null(g_study_result$anova_study)) {
+    anova <- suppressWarnings(.multivariate_d_study(
+      g_study_result$anova_study, object_of_measurement, universe_sizes, d_sizes,
+      d_design, weights
+    ))
+  }
+  return(.multivariate_d_study_draws(result, g_study_result, maps, anova))
 }
 
 #' @export
@@ -650,11 +687,14 @@ print.d_study_multivariate <- function(x, ..., digits = 5) {
     print(x$universe_sizes)
   }
 
+  has_draws <- !is.null(x$coefficient_draws)
   cat("\nMean-score components of each effect: variances, with covariances\n")
-  cat("below the diagonal and correlations above it.\n")
+  cat("below the diagonal and correlations above it", ", as medians"[has_draws], ".\n", sep = "")
   for (effect in names(x$d_mean_matrices)) {
     cat("\n", x$effect_labels[[effect]], "\n", sep = "")
-    print(.format_covariance_matrix(x$d_mean_matrices[[effect]], digits))
+    print(.format_covariance_matrix(
+      x$d_mean_matrices[[effect]], digits, x$d_mean_correlation_matrices[[effect]]
+    ))
     if (!is.null(x$divisors) && effect != x$object_of_measurement) {
       cat("Divisors of the G-study components:\n")
       print(.format_lower_triangle(x$divisors[[effect]], digits))
@@ -666,20 +706,40 @@ print.d_study_multivariate <- function(x, ..., digits = 5) {
     delta = "Relative errors (delta)",
     Delta = "Absolute errors (Delta)"
   )
+  coefficient_columns <- c("quantity", "estimate", "standard_error")
+  if (has_draws) {
+    coefficient_columns <- c("quantity", "estimate", "lower", "upper", "anova_estimate")
+  }
   for (quantity in names(titles)) {
     cat("\n", titles[[quantity]], ":\n", sep = "")
+    if (has_draws) {
+      .print_posterior_matrices(
+        x$covariance_results[x$covariance_results$quantity == quantity, ],
+        x$correlation_results[x$correlation_results$quantity == quantity, ],
+        x$variable_levels, x$level, digits
+      )
+      next
+    }
     print(.format_covariance_matrix(x[[quantity]], digits))
   }
 
   cat("\nEach variable:\n")
-  print(x$variable_results, digits = digits, row.names = FALSE)
+  print(
+    x$variable_results[c("variable", coefficient_columns)], digits = digits, row.names = FALSE
+  )
 
   cat("\nComposite with weights ",
       paste0(x$variable_levels, " = ", format(x$weights, digits = digits), collapse = ", "),
       ":\n", sep = "")
-  print(x$composite_results, digits = digits, row.names = FALSE)
+  print(x$composite_results[coefficient_columns], digits = digits, row.names = FALSE)
 
   cat("\nEffective weights, the share of each variable in the composite:\n")
-  print(x$effective_weights, digits = digits, row.names = FALSE)
+  print(
+    x$effective_weights[c("variable", "weight", names(titles))], digits = digits,
+    row.names = FALSE
+  )
+  if (has_draws) {
+    .print_multivariate_draw_notes(x, digits)
+  }
   return(invisible(x))
 }

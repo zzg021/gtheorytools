@@ -226,6 +226,22 @@
   ))
 }
 
+# Standard errors of the differences in G and Phi between two D studies of one
+# G study, by the delta method. Each row of `gradients` holds the derivatives
+# of a coefficient in the same estimates for both D studies, and
+# `combination_vcov` gives the covariance matrix of linear combinations of
+# these estimates. The derivatives of a difference are the differences of the
+# derivatives.
+.difference_standard_errors <- function(gradients, reference_gradients,
+                                        combination_vcov) {
+  vcov <- combination_vcov(gradients - reference_gradients)
+  result <- .standard_errors(
+    diag(vcov), paste("the difference in", rownames(gradients))
+  )
+  names(result) <- rownames(gradients)
+  return(result)
+}
+
 # tau, delta, Delta, G, and Phi of each posterior draw of the mean-score
 # components: a matrix with one row per draw. `weights` is that of
 # .g_coefficient_weights(), whose rows for the variances are the same for

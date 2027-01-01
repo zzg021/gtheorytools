@@ -10,7 +10,8 @@ compare_d_studies_general(
   universe_sizes,
   d_sizes,
   d_design = NULL,
-  weights = NULL
+  weights = NULL,
+  reference = NULL
 )
 }
 \arguments{
@@ -38,6 +39,10 @@ the G study.}
 \item{weights}{For a G study with variables, the weights of the variables
 in the composite, in the order of the variables or named by them, used
 in every row.}
+
+\item{reference}{The number of the D study, its row in \code{scenarios}, with
+which the others are compared. The result then has the difference in G
+and in Phi of each D study from this one, with standard errors.}
 }
 \value{
 An object of class \code{d_study_comparison_general}, a list with the
@@ -55,26 +60,45 @@ variables has a size column for each variable, such as \code{i_a} and
 \code{i_b}. From a G study with \code{method = "bayes"}, the estimates are
 posterior medians, the \code{se_} columns posterior standard deviations, and
 \code{lower_G}, \code{upper_G}, \code{lower_Phi}, and \code{upper_Phi} the bounds of the
-credible intervals.}
+credible intervals; with variables, \code{anova_G} and \code{anova_Phi} are the
+ANOVA estimates. With \code{reference}, \code{diff_G} and \code{diff_Phi} are the
+coefficients less those of the reference D study, with their
+\code{se_diff_} columns and, with \code{method = "bayes"}, \code{lower_diff_} and
+\code{upper_diff_} columns.}
 \item{\code{variable_scenarios}}{With variables, a data frame with one
 row for each D study and variable: \code{scenario}, \code{variable}, and the
-estimates and \code{se_} columns of that variable.}
+same estimates and other columns for that variable.}
 \item{\code{coefficient_draws}, \code{level}}{From a G study with
 \code{method = "bayes"}, a list with the matrix of posterior draws of \code{tau},
-\code{delta}, \code{Delta}, \code{G}, and \code{Phi} of each D study, and the level of the
-credible intervals.}
+\code{delta}, \code{Delta}, \code{G}, and \code{Phi} of each D study, those of the
+composite with variables, and the level of the credible intervals.}
 \item{Design information}{\code{g_design}, \code{d_design},
 \code{object_of_measurement}, \code{universe_sizes},
 \code{size_columns} (the names of the size columns of \code{scenarios}),
-\code{facet_columns}, \code{fixed_facets}, and \code{family}, which
-apply to all rows; with variables, also \code{variable_facet},
-\code{variable_levels}, and \code{weights}.}
+\code{facet_columns}, \code{fixed_facets}, \code{family}, and
+\code{reference}, which apply to all rows; with variables, also
+\code{variable_facet}, \code{variable_levels}, and \code{weights}.}
 }
 }
 \description{
 Evaluates combinations of facet sample sizes from one G study, with one
 object of measurement, one D-study design, and one set of universe sizes.
 }
+\section{Differences from a reference D study}{
+
+The D studies of a comparison use the same estimated variance components,
+so their coefficients are correlated, and the standard error of a
+difference is often much smaller than those of the two coefficients. With
+\eqn{\mathbf g_1}{g1} and \eqn{\mathbf g_0}{g0} the derivatives of a
+coefficient with respect to the estimated components in a D study and in
+the reference, and \eqn{V} the covariance matrix of the estimates, the
+delta method gives
+\deqn{SE = \sqrt{(\mathbf g_1 - \mathbf g_0)^\top V
+  (\mathbf g_1 - \mathbf g_0)}.}{SE = sqrt((g1 - g0)' V (g1 - g0)).}
+From a G study with \code{method = "bayes"}, the difference is computed for each
+posterior draw.
+}
+
 \section{Multivariate G studies}{
 
 For a G study with \code{variables}, each row is the D study of the composite
@@ -105,6 +129,14 @@ compare_d_studies_general(
   g_prt, object_of_measurement = "p",
   universe_sizes = c(r = Inf, t = Inf),
   d_sizes = data.frame(r = c(12, 6, 4, 3, 2, 2), t = 1:6)
+)
+
+# The same D studies, each compared with the third, 3 tasks with 4 raters.
+compare_d_studies_general(
+  g_prt, object_of_measurement = "p",
+  universe_sizes = c(r = Inf, t = Inf),
+  d_sizes = data.frame(r = c(12, 6, 4, 3, 2, 2), t = 1:6),
+  reference = 3
 )
 
 # Tasks fixed in the G study: the task sizes can be omitted (Table 4.8).

@@ -149,6 +149,30 @@ test_that("a variance estimated at zero has an NA standard error", {
   score <- reml_derivatives(g$estimates, setup$y, setup$x, setup$g_matrices)$score
   expect_lt(score[at_zero], -1)
   expect_lt(max(abs(score[!at_zero])), 1e-4)
+
+  # G of the composite does not use the item variances, so its difference
+  # between 4 and 10 items has a standard error, from the derivatives of
+  # tau / (tau + delta_1 / n') with tau = w' Sigma_p w and
+  # delta_1 = w' Sigma_pi w. Phi uses both item variances.
+  w <- c(-1, 1)
+  comparison <- compare_d_studies_general(
+    g, "p", c(i = Inf), list(i = c(4, 10)), weights = w, reference = 1
+  )
+  used <- c("p|1|1", "p|1|2", "p|2|2", "pi|1|1", "pi|2|2")
+  tau_weights <- c(w[1]^2, 2 * w[1] * w[2], w[2]^2, 0, 0)
+  delta_weights <- c(0, 0, 0, w^2)
+  tau <- sum(tau_weights * g$estimates[used])
+  delta_1 <- sum(delta_weights * g$estimates[used])
+  derivatives <- function(n) {
+    total <- tau + delta_1 / n
+    return((delta_1 / n * tau_weights - tau * delta_weights / n) / total^2)
+  }
+  difference <- derivatives(10) - derivatives(4)
+  expect_equal(
+    comparison$scenarios$se_diff_G[2],
+    sqrt(drop(difference %*% g$estimate_vcov[used, used] %*% difference))
+  )
+  expect_equal(is.na(comparison$scenarios$se_diff_Phi), c(FALSE, TRUE))
 })
 
 # In p x (i:h) x v of Table 11.7's design, the matrix of h, with three
@@ -198,6 +222,43 @@ test_that("a matrix estimated at the boundary has NA standard errors", {
     }
     expect_lt(max(abs(g$component_matrices[[effect]] - lme4_matrix)), 1e-3)
   }
+})
+
+# With two sessions the matrix of o always has a correlation of 1. The
+# matrices of the other effects are estimated inside their boundaries in the
+# first data set, and there the REML scores of their elements are zero. In the
+# second, without session effects, the variances of o are estimated at zero.
+test_that("a singular session matrix leaves the other effects at the REML maximum", {
+  simulate_sessions <- function(session_sd) {
+    dat <- expand.grid(t = 1:4, p = 1:40, o = 1:2, c = 1:2)
+    person <- matrix(rnorm(80), 40) %*% chol(matrix(c(1, .9, .9, 1.1), 2))
+    session <- session_sd * matrix(rnorm(4), 2) %*% chol(matrix(c(1, .8, .8, 1), 2))
+    person_session <- matrix(rnorm(160), 80) %*% chol(matrix(c(.3, .24, .24, .3), 2))
+    dat$score <- person[cbind(dat$p, dat$c)] + session[cbind(dat$o, dat$c)] +
+      person_session[cbind(dat$p + 40 * (dat$o - 1), dat$c)] + rnorm(nrow(dat))
+    return(dat)
+  }
+
+  set.seed(5)
+  dat <- simulate_sessions(0.3)
+  expect_warning(
+    g <- g_study_general(dat, "t:(p x o x c)", variables = "c"), "Estimated at the boundary"
+  )
+  expect_identical(g$fit_diagnostics$convergence_code, 0L)
+  at_boundary <- g$estimate_index$effect == "o"
+  expect_identical(is.na(g$variance_components$standard_error), at_boundary)
+  effects <- list(p = "p", o = "o", po = c("p", "o"), "t:po" = c("t", "p", "o"))
+  setup <- dense_setup(dat, "c", effects, c("p", "o", "po"))
+  expect_identical(names(g$estimates), names(setup$g_matrices))
+  score <- reml_derivatives(g$estimates, setup$y, setup$x, setup$g_matrices)$score
+  expect_lt(max(abs(score[!at_boundary])), 0.01)
+
+  set.seed(19)
+  dat <- simulate_sessions(0)
+  expect_warning(
+    g <- g_study_general(dat, "t:(p x o x c)", variables = "c"), "Estimated at the boundary"
+  )
+  expect_lt(max(abs(g$component_matrices$o)), 1e-6)
 })
 
 # The D study uses the covariance matrix of the REML estimates: with

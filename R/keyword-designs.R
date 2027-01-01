@@ -268,8 +268,9 @@
 #'     matrix of posterior draws of the fitted components, one column per
 #'     effect.}
 #'   \item{\code{bayes_settings}}{With `method = "bayes"`, the priors, the
-#'     level of the credible intervals, and the effects with fewer than 5
-#'     levels.}
+#'     level of the credible intervals, the effects with fewer than 5 levels
+#'     (\code{few_levels}), and whether each effect has
+#'     fewer than 3 levels (\code{has_two_levels}).}
 #'   \item{\code{fit}}{The fitted `lmer` or `brms` model.}
 #'   \item{\code{fit_diagnostics}}{Singularity and convergence information,
 #'     with messages and warnings from `lmer`. With `method = "bayes"`, the
@@ -373,6 +374,12 @@ g_study <- function(data, score_column = "score", p, f1, f2 = NULL, design,
   observed_design <- general$observed_design[names(facets)]
   names(observed_design) <- names(facet_columns)
   facet_names <- names(facet_columns)[-1]
+  bayes_settings <- general$bayes_settings
+  if (!is.null(bayes_settings)) {
+    bayes_settings$has_two_levels <- .rename_effect_vector(
+      bayes_settings$has_two_levels, effect_map
+    )
+  }
 
   result <- list(
     fit = general$fit,
@@ -401,7 +408,7 @@ g_study <- function(data, score_column = "score", p, f1, f2 = NULL, design,
     variance_component_draws = .rename_effect_matrix(
       general$variance_component_draws, effect_map
     ),
-    bayes_settings = general$bayes_settings
+    bayes_settings = bayes_settings
   )
   class(result) <- "g_study"
   return(result)
@@ -773,6 +780,11 @@ print.d_study <- function(x, ..., digits = 7) {
 #' @param d_sizes D-study sample sizes: a named list of numeric vectors for
 #'   all combinations (F1 varies fastest), a data frame with one combination
 #'   per row, or a named numeric vector for one D study.
+#' @param reference The number of the D study, its row in `scenarios`, with
+#'   which the others are compared. The result then has the difference in G
+#'   and in Phi of each D study from this one, with standard errors that
+#'   account for the variance components the D studies share (see
+#'   [compare_d_studies_general()]).
 #'
 #' @returns An object of class `d_study_comparison`, a list with the following
 #'   elements:
@@ -785,14 +797,18 @@ print.d_study <- function(x, ..., digits = 7) {
 #'     definitions of the variances and coefficients. From a G study with
 #'     `method = "bayes"`, the estimates are posterior medians, the `se_`
 #'     columns posterior standard deviations, and `lower_G`, `upper_G`,
-#'     `lower_Phi`, and `upper_Phi` the bounds of the credible intervals.}
+#'     `lower_Phi`, and `upper_Phi` the bounds of the credible intervals. With
+#'     `reference`, `diff_G` and `diff_Phi` are the coefficients less those of
+#'     the reference D study, with their `se_diff_` columns and, with
+#'     `method = "bayes"`, `lower_diff_` and `upper_diff_` columns.}
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
 #'     `method = "bayes"`, a list with the matrix of posterior draws of `tau`,
 #'     `delta`, `Delta`, `G`, and `Phi` of each D study, and the level of the
 #'     credible intervals.}
 #'   \item{Design information}{\code{g_design}, \code{d_design},
 #'     \code{d_nesting}, \code{universe_sizes},
-#'     \code{facet_columns}, and \code{fixed_facet}, which apply to all rows.}
+#'     \code{facet_columns}, \code{fixed_facet}, and \code{reference}, which
+#'     apply to all rows.}
 #' }
 #' @seealso [find_d_designs()] to select D studies that meet a target;
 #'   [compare_d_studies_general()] for the result of [g_study_general()].
@@ -820,6 +836,14 @@ print.d_study <- function(x, ..., digits = 7) {
 #'   d_sizes = data.frame(F1 = 1:6, F2 = c(12, 6, 4, 3, 2, 2))
 #' )
 #'
+#' # The same D studies, each compared with the third, 3 tasks with 4 raters.
+#' compare_d_studies(
+#'   g_prt,
+#'   universe_sizes = c(F1 = Inf, F2 = Inf),
+#'   d_sizes = data.frame(F1 = 1:6, F2 = c(12, 6, 4, 3, 2, 2)),
+#'   reference = 3
+#' )
+#'
 #' # Tasks fixed in the G study: the task sizes can be omitted (Table 4.8).
 #' g_prt_fixed <- g_study(
 #'   brennan_p_x_r_in_t, p = "p", f1 = "t", f2 = "r", design = "partially_nested",
@@ -829,7 +853,7 @@ print.d_study <- function(x, ..., digits = 7) {
 #'
 #' @export
 compare_d_studies <- function(g_study_result, universe_sizes, d_sizes,
-                              d_design = NULL, d_nesting = NULL) {
+                              d_design = NULL, d_nesting = NULL, reference = NULL) {
   prepared <- .prepare_keyword_d_study(g_study_result, universe_sizes, d_design, d_nesting)
   design <- prepared$design
   facet_names <- prepared$facet_names
@@ -839,7 +863,8 @@ compare_d_studies <- function(g_study_result, universe_sizes, d_sizes,
     object_of_measurement = "p",
     universe_sizes = .symbol_sizes(prepared$universe_sizes),
     d_sizes = .symbol_sizes(candidates),
-    d_design = design$string
+    d_design = design$string,
+    reference = reference
   )
 
   scenarios <- general$scenarios
@@ -858,7 +883,8 @@ compare_d_studies <- function(g_study_result, universe_sizes, d_sizes,
     facet_columns = g_study_result$facet_columns,
     fixed_facet = g_study_result$fixed_facet,
     coefficient_draws = general$coefficient_draws,
-    level = general$level
+    level = general$level,
+    reference = general$reference
   )
   class(result) <- "d_study_comparison"
   return(result)

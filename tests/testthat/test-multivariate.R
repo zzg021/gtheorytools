@@ -441,6 +441,15 @@ test_that("each row of a comparison is the D study with its sizes", {
     )
   }
 
+  # With all the weight on one variable, the differences from a reference are
+  # those of its univariate study.
+  sizes <- data.frame(t = c(2, 4, 8), r = c(4, 2, 1))
+  of_a <- compare_d_studies_general(g, "p", universe, sizes, weights = c(1, 0), reference = 2)
+  g_a <- g_study_general(scores[scores$v == "a", ], "p x t x r", method = "anova")
+  univariate <- compare_d_studies_general(g_a, "p", universe, sizes, reference = 2)
+  difference_columns <- c("diff_G", "se_diff_G", "diff_Phi", "se_diff_Phi")
+  expect_equal(of_a$scenarios[difference_columns], univariate$scenarios[difference_columns])
+
   # A data frame gives one D study per row; a vector named by variable, or
   # one number, gives one set of sizes.
   rows <- data.frame(t = c(2, 4))

@@ -298,12 +298,15 @@
 # A variance-covariance matrix as printed: variances on the diagonal,
 # covariances below it, and correlations above it. A correlation with a
 # variance of zero is blank, as are the covariances of an effect that has
-# none.
-.format_covariance_matrix <- function(covariance, digits) {
-  variances <- diag(covariance)
-  variance_products <- outer(variances, variances)
-  correlation <- covariance / sqrt(variance_products)
-  correlation[variance_products <= 0] <- NA_real_
+# none. `correlation` gives the correlations when they are not those of the
+# covariances shown, as posterior medians are not.
+.format_covariance_matrix <- function(covariance, digits, correlation = NULL) {
+  if (is.null(correlation)) {
+    variances <- diag(covariance)
+    variance_products <- outer(variances, variances)
+    correlation <- covariance / sqrt(variance_products)
+    correlation[variance_products <= 0] <- NA_real_
+  }
   shown <- covariance
   shown[upper.tri(shown)] <- correlation[upper.tri(correlation)]
   result <- format(shown, digits = digits)
@@ -320,7 +323,9 @@
 
 # The multivariate G study of g_study_general(variables = ).
 .fit_multivariate_g_study <- function(data, design, facets, score_column, fixed, method,
-                                      variables) {
+                                      variables, bayes_options = NULL) {
+  bayes_options <- .resolve_bayes_options(bayes_options, method)
+  design_string <- design
   design <- .build_g_study_design(design, facets, score_column)
   roles <- .resolve_variable_facet(variables, design, fixed, method)
   variable <- roles$variable
@@ -379,7 +384,7 @@
     }
     cell_totals <- as.vector(rowsum(observed_v$score, linked_cells[in_variable]))
     cell_means[has_scores, level] <- cell_totals / cell_counts[has_scores]
-    if (method == "reml") {
+    if (method != "anova") {
       next
     }
 
@@ -407,14 +412,27 @@
   names(mean_products) <- keys
   statistics <- NULL
   statistic_weights <- NULL
-  reml <- NULL
+  fitted_model <- NULL
 
   if (method == "reml") {
-    reml <- .fit_multivariate_reml(
+    fitted_model <- .fit_multivariate_reml(
       observed, variable, within_effects, linked_effects, index, element_labels
     )
-    estimates <- reml$estimates
-    vcov <- reml$vcov
+    estimates <- fitted_model$estimates
+    vcov <- fitted_model$vcov
+  } else if (method == "bayes") {
+    anova_study <- tryCatch(
+      suppressWarnings(.fit_multivariate_g_study(
+        data, design_string, facets, score_column, fixed, "anova", variables
+      )),
+      error = conditionMessage
+    )
+    fitted_model <- .fit_multivariate_bayes(
+      observed, variable, within_effects, linked_effects, index, effect_labels,
+      common_cells, design$facet_columns[roles$linked], anova_study, bayes_options
+    )
+    estimates <- fitted_model$estimates
+    vcov <- fitted_model$vcov
   } else {
     # The estimates: the variance components of each variable from all of its
     # scores, and the covariance components of each pair of variables from the
@@ -520,6 +538,9 @@
     standard_error = unname(standard_errors),
     row.names = NULL
   )
+  if (method == "bayes") {
+    vc_table <- fitted_model$variance_components
+  }
 
   # For each effect: the components, their standard errors, and, for
   # method = "anova", the mean squares, with the mean products of the linked
@@ -532,7 +553,7 @@
     standard_error_matrices[[effect]] <- .element_matrix(
       effect, index, standard_errors, variable_levels
     )
-    if (method == "reml") {
+    if (method != "anova") {
       next
     }
     mean_squares <- .element_matrix(effect, index, mean_products, variable_levels)
@@ -555,9 +576,9 @@
     estimate_vcov = vcov,
     statistics = statistics,
     statistic_weights = statistic_weights,
-    fit = reml$fit,
-    fit_diagnostics = reml$fit_diagnostics,
-    formula = reml$formula,
+    fit = fitted_model$fit,
+    fit_diagnostics = fitted_model$fit_diagnostics,
+    formula = fitted_model$formula,
     method = method,
     g_design = design$g_design,
     parents = design$parents,
@@ -573,7 +594,12 @@
     sample_sizes = sample_sizes,
     observed_design = observed[names(design$parents)],
     balanced = balanced,
-    common_cells = common_cells
+    common_cells = common_cells,
+    correlations = fitted_model$correlations,
+    variance_component_draws = fitted_model$draws,
+    bayes_settings = fitted_model$bayes_settings,
+    anova_study = fitted_model$anova_study,
+    anova_message = fitted_model$anova_message
   )
   class(result) <- "g_study_multivariate"
   return(result)
@@ -617,6 +643,10 @@ print.g_study_multivariate <- function(x, ..., digits = 5) {
     }
   }
 
+  if (x$method == "bayes") {
+    .print_multivariate_bayes(x, digits)
+    return(invisible(x))
+  }
   if (x$method == "reml") {
     cat("\nModel formula (REML):\n")
     cat(paste(deparse(x$formula, width.cutoff = 500), collapse = "\n"), "\n", sep = "")

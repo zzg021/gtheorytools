@@ -3,29 +3,127 @@
 # facet linked, the residual matrix is a random term for the cells plus a
 # small diagonal variance held fixed during fitting.
 
-# The covariance matrix of an unstructured term of glmmTMB from its
-# parameters: the log standard deviations, then the elements below the
-# diagonal, by rows, of a unit lower-triangular matrix L. The correlation
-# matrix is LL' scaled to a unit diagonal.
-.unstructured_matrix <- function(theta) {
-  size <- (sqrt(8 * length(theta) + 1) - 1) / 2
-  standard_deviations <- exp(theta[seq_len(size)])
-  lower <- diag(size)
-  lower[upper.tri(lower)] <- theta[-seq_len(size)]
-  lower <- t(lower)
-  unscaled <- tcrossprod(lower)
-  scale <- standard_deviations / sqrt(diag(unscaled))
-  return(unscaled * outer(scale, scale))
+# A random term is described by the Cholesky factor F of its covariance matrix
+# FF'. `values` holds the diagonal of the lower-triangular F, then the elements
+# below it by rows. For the variance of one variable, F is the SD.
+.factor_matrix <- function(values) {
+  size <- (sqrt(8 * length(values) + 1) - 1) / 2
+  upper <- diag(values[seq_len(size)], size)
+  upper[upper.tri(upper)] <- values[-seq_len(size)]
+  return(t(upper))
 }
 
-# The parameters of an unstructured term from its covariance matrix, the
-# inverse of .unstructured_matrix().
+.factor_values <- function(lower) {
+  return(c(diag(lower), t(lower)[upper.tri(lower)]))
+}
+
+# glmmTMB's parameters of a term from its factor: the log standard deviations,
+# which are the log lengths of the rows of F, then the elements below the
+# diagonal, by rows, of the unit lower-triangular matrix with rows
+# F[i, ] / F[i, i].
+.factor_theta <- function(values) {
+  lower <- .factor_matrix(values)
+  size <- nrow(lower)
+  ratios <- .factor_values(lower / diag(lower))[-seq_len(size)]
+  return(c(log(rowSums(lower^2)) / 2, ratios))
+}
+
+# The factor of a term from glmmTMB's parameters, the inverse of
+# .factor_theta().
+.theta_factor <- function(theta) {
+  size <- (sqrt(8 * length(theta) + 1) - 1) / 2
+  scaled <- .factor_matrix(c(rep(1, size), theta[-seq_len(size)]))
+  return(.factor_values(scaled * exp(theta[seq_len(size)]) / sqrt(rowSums(scaled^2))))
+}
+
+# The covariance matrix of a term from glmmTMB's parameters, and the inverse.
+.unstructured_matrix <- function(theta) {
+  return(tcrossprod(.factor_matrix(.theta_factor(theta))))
+}
+
 .unstructured_theta <- function(covariance) {
-  standard_deviations <- sqrt(diag(covariance))
-  correlation <- covariance / outer(standard_deviations, standard_deviations)
-  lower <- t(chol(correlation))
-  lower <- lower / diag(lower)
-  return(c(log(standard_deviations), t(lower)[upper.tri(lower)]))
+  return(.factor_theta(.factor_values(t(chol(covariance)))))
+}
+
+# The gradient in the elements of F, in the order of `values`, from the
+# gradient in the parameters of the term.
+.factor_gradient <- function(theta_gradient, values) {
+  lower <- .factor_matrix(values)
+  size <- nrow(lower)
+  diagonal <- diag(lower)
+  by_sd <- theta_gradient[seq_len(size)] / rowSums(lower^2)
+  by_ratio <- .factor_matrix(c(rep(0, size), theta_gradient[-seq_len(size)]))
+  result <- by_sd * lower + by_ratio / diagonal
+  diag(result) <- by_sd * diagonal - rowSums(by_ratio * lower) / diagonal^2
+  return(.factor_values(result))
+}
+
+# The smallest diagonal element of a factor, in SDs of the scores. It stands
+# for zero. At smaller values the likelihood of glmmTMB has rounding errors
+# above 1e-6.
+.smallest_factor <- 1e-4
+
+# The positions of each random term among the parameters of the fit.
+.term_positions <- function(par, terms) {
+  theta_index <- which(names(par) == "theta")
+  result <- lapply(seq_len(nrow(terms)), function(term) {
+    return(theta_index[terms$first[[term]] + seq_len(terms$n_theta[[term]]) - 1])
+  })
+  return(result)
+}
+
+# nlminb() in the Cholesky factors of the random terms, for glmmTMB. In
+# glmmTMB's parameters a zero variance and a correlation of 1 lie at infinity,
+# where the likelihood is flat and the search can stop too early. In the
+# factors they are diagonal elements of zero. The search starts from factors
+# of the identity, glmmTMB's starting values.
+.nlminb_factors <- function(par, fn, gr, control, terms) {
+  term_index <- .term_positions(par, terms)
+  start <- par
+  lower <- rep(-Inf, length(par))
+  for (index in term_index) {
+    size <- nrow(.factor_matrix(par[index]))
+    start[index] <- rep(c(1, 0), c(size, length(index) - size))
+    lower[index[seq_len(size)]] <- .smallest_factor
+  }
+
+  to_par <- function(values) {
+    result <- values
+    for (index in term_index) {
+      result[index] <- .factor_theta(values[index])
+    }
+    return(result)
+  }
+  objective <- function(values) {
+    return(as.numeric(fn(to_par(values))))
+  }
+  gradient <- function(values) {
+    result <- as.vector(gr(to_par(values)))
+    for (index in term_index) {
+      result[index] <- .factor_gradient(result[index], values[index])
+    }
+    return(result)
+  }
+  result <- nlminb(start, objective, gradient, control = control, lower = lower)
+
+  # At a nearly singular matrix the rounding error of the likelihood can keep
+  # nlminb() from reporting convergence. A second search then starts from the
+  # factors found, with diagonal elements of at least 0.05. The fit has
+  # converged when both reach the same likelihood.
+  if (result$convergence != 0) {
+    inside <- pmax(result$par, ifelse(lower > 0, 0.05, -Inf))
+    second <- nlminb(inside, objective, gradient, control = control, lower = lower)
+    same_likelihood <- abs(second$objective - result$objective) < 1e-5
+    if (second$objective < result$objective) {
+      result <- second
+    }
+    if (same_likelihood) {
+      result$convergence <- 0L
+      result$message <- "two searches reached the same likelihood"
+    }
+  }
+  result$par <- to_par(result$par)
+  return(result)
 }
 
 # The model of the scores: its data, its formulas, and the effect of each
@@ -122,7 +220,12 @@
       REML = TRUE,
       se = FALSE,
       map = held,
-      start = start
+      start = start,
+      control = glmmTMB::glmmTMBControl(
+        optimizer = .nlminb_factors,
+        optCtrl = list(iter.max = 1000, eval.max = 1000),
+        optArgs = list(terms = model$terms)
+      )
     ),
     message = function(message_condition) {
       captured_messages <<- c(captured_messages, conditionMessage(message_condition))
@@ -174,33 +277,41 @@
 }
 
 # The random terms estimated at the boundary of their parameters: a variance
-# of zero or a singular covariance matrix. glmmTMB estimates the log of each
-# SD and unbounded correlation parameters, and where the restricted
-# likelihood is highest at the boundary it stops short of it. A term is at
-# the boundary when the negative restricted log-likelihood with its variance
-# at zero, or with the smallest eigenvalue of its covariance matrix at zero,
-# is no larger than that of the fit. Zero is 1e-10 for an SD and 1e-8 times
-# the largest eigenvalue, which the parameters of the fit can hold.
+# of zero or a singular covariance matrix. A term is at the boundary when the
+# negative restricted log-likelihood at one of the singular matrices next to
+# its estimate is no larger than that of the fit.
 .reml_boundary_terms <- function(fit, model) {
   par <- fit$fit$par
-  theta_index <- which(names(par) == "theta")
-  terms <- model$terms
-
-  result <- logical(nrow(terms))
-  for (term in seq_len(nrow(terms))) {
-    term_index <- theta_index[terms$first[[term]] + seq_len(terms$n_theta[[term]]) - 1]
-    at_boundary <- par
-    if (!is.na(terms$variable[[term]])) {
-      at_boundary[term_index] <- log(1e-10)
-    } else {
-      decomposition <- eigen(.unstructured_matrix(par[term_index]), symmetric = TRUE)
-      eigenvalues <- decomposition$values
-      eigenvalues[length(eigenvalues)] <- 0
-      eigenvalues <- pmax(eigenvalues, 1e-8 * eigenvalues[[1]])
-      collapsed <- decomposition$vectors %*% (eigenvalues * t(decomposition$vectors))
-      at_boundary[term_index] <- .unstructured_theta(collapsed)
+  term_index <- .term_positions(par, model$terms)
+  result <- logical(length(term_index))
+  for (term in seq_along(term_index)) {
+    index <- term_index[[term]]
+    for (lower in .singular_factors(.factor_matrix(.theta_factor(par[index])))) {
+      at_boundary <- par
+      at_boundary[index] <- .factor_theta(.factor_values(lower))
+      if (fit$obj$fn(at_boundary) <= fit$fit$objective + 1e-6) {
+        result[[term]] <- TRUE
+      }
     }
-    result[[term]] <- fit$obj$fn(at_boundary) <= fit$fit$objective + 1e-6
+  }
+  return(result)
+}
+
+# The factors next to F with one diagonal element at zero. For each element,
+# the rest of its row is kept, and, after the first row, also rescaled to keep
+# the SD of the variable.
+.singular_factors <- function(lower) {
+  result <- list()
+  for (i in seq_len(nrow(lower))) {
+    singular <- lower
+    singular[i, i] <- .smallest_factor
+    result <- c(result, list(singular))
+    before <- seq_len(i - 1)
+    length_before <- sqrt(sum(lower[i, before]^2))
+    if (length_before > 0) {
+      singular[i, before] <- lower[i, before] * sqrt(sum(lower[i, ]^2)) / length_before
+      result <- c(result, list(singular))
+    }
   }
   return(result)
 }

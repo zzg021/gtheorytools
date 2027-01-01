@@ -48,7 +48,9 @@
     universe_sizes, "universe_sizes", facet_names, allow_inf = TRUE
   )[facet_names]
 
-  se_available <- all(is.finite(g_study_result$variance_component_vcov))
+  draws <- g_study_result$variance_component_draws
+  se_available <- !is.null(draws) ||
+    all(is.finite(g_study_result$variance_component_vcov))
   # Facets fixed in the G study are fixed in every D study, so they are
   # checked once here for all sizes.
   .check_g_fixed_facet_nesting(fixed_facets, design, facet_columns)
@@ -59,12 +61,14 @@
   variance_component <- recoded$variance_component
   variance_component_vcov <- recoded$variance_component_vcov
   # From a Bayesian G study, each linear step is applied to every posterior
-  # draw, and the estimates are the medians of the result. The covariance
-  # matrix of the draws follows from the same steps.
-  draws <- g_study_result$variance_component_draws
+  # draw, and the estimates are the medians of the result.
   if (!is.null(draws)) {
     draws <- draws %*% t(recoded$weights)
     variance_component <- .draw_medians(draws)
+    has_two_levels <- g_study_result$bayes_settings$has_two_levels
+    variance_component_vcov <- .draw_vcov(
+      draws, .uses_two_levels(recoded$weights, has_two_levels)
+    )
   }
   effects <- names(variance_component)
   effect_labels <- vapply(effects, .effect_label, character(1), facet_columns = facet_columns)
@@ -95,9 +99,12 @@
     single_obs_cov <- weights %*% variance_component_vcov %*% t(weights)
   }
   single_obs_draws <- NULL
+  without_sd <- NULL
   if (!is.null(draws)) {
     single_obs_draws <- draws %*% t(weights)
     single_obs[1, ] <- .draw_medians(single_obs_draws)
+    without_sd <- .uses_two_levels(weights %*% recoded$weights, has_two_levels)
+    single_obs_cov <- .draw_vcov(single_obs_draws, without_sd)
   }
   single_obs_results <- .component_table(
     single_obs, single_obs_cov, "single_obs_estimate", effect_labels, source_effects
@@ -124,6 +131,7 @@
     single_obs_results = single_obs_results,
     latent_residual = latent_residual,
     single_obs_draws = single_obs_draws,
+    without_sd = without_sd,
     level = level
   ))
 }
@@ -224,7 +232,12 @@
   d_mean <- .d_mean_vc(prepared$single_obs - prepared$latent_residual, multiplier)
   d_mean[1, ] <- d_mean[1, ] + prepared$latent_residual * residual_multiplier
   d_mean_cov <- NULL
-  if (!is.null(prepared$single_obs_cov)) {
+  d_mean_draws <- NULL
+  if (!is.null(prepared$single_obs_draws)) {
+    d_mean_draws <- sweep(prepared$single_obs_draws, 2, multiplier[colnames(d_mean)], "*")
+    without_sd <- prepared$without_sd & multiplier[colnames(d_mean)] != 0
+    d_mean_cov <- .draw_vcov(d_mean_draws, without_sd)
+  } else if (!is.null(prepared$single_obs_cov)) {
     d_mean_cov <- .d_mean_vcov(prepared$single_obs, prepared$single_obs_cov, multiplier)
   }
 
@@ -239,16 +252,23 @@
   coefficient_results <- .g_coefficient(
     d_mean, d_mean_cov, object_of_measurement, delta_weight
   )
+  # The derivatives of G and Phi in the single-observation components.
+  coefficient_weights <- .g_coefficient_weights(
+    d_mean, object_of_measurement, delta_weight
+  )$weights
+  coefficient_gradients <- sweep(
+    coefficient_weights[c("G", "Phi"), , drop = FALSE], 2, multiplier[colnames(d_mean)], "*"
+  )
   coefficient_draws <- NULL
-  if (!is.null(prepared$single_obs_draws)) {
-    d_mean_draws <- sweep(prepared$single_obs_draws, 2, multiplier[colnames(d_mean)], "*")
+  if (!is.null(d_mean_draws)) {
     d_mean_results <- .add_intervals(d_mean_results, d_mean_draws, prepared$level)
-    weights <- .g_coefficient_weights(d_mean, object_of_measurement, delta_weight)$weights
-    coefficient_draws <- .g_coefficient_draws(d_mean_draws, weights)
-    coefficient_results$estimate <- unname(.draw_medians(coefficient_draws))
-    coefficient_results$standard_error <- unname(apply(coefficient_draws, 2, sd))
-    coefficient_results <- .add_intervals(
-      coefficient_results, coefficient_draws, prepared$level
+    coefficient_draws <- .g_coefficient_draws(d_mean_draws, coefficient_weights)
+    coefficient_results <- data.frame(
+      quantity = colnames(coefficient_draws),
+      .draw_table(
+        coefficient_draws, prepared$level,
+        .coefficients_without_sd(coefficient_weights, without_sd)
+      )
     )
   }
   eap_note <- NULL
@@ -274,6 +294,7 @@
     d_mean_vcov = d_mean_cov,
     d_mean_results = d_mean_results,
     coefficient_results = coefficient_results,
+    coefficient_gradients = coefficient_gradients,
     universe_sizes = universe_values,
     d_sizes = d_values,
     facet_status = facet_status,
@@ -389,6 +410,11 @@
 #' The effective weight of a variable is its share of the composite variance
 #' (Eq. 10.34).
 #'
+#' From a G study with `method = "bayes"`, every quantity is computed for each
+#' posterior draw and summarized by its median, with the D study of the ANOVA
+#' estimates beside it and its medians under two other priors (see Bayesian
+#' multivariate estimates in [g_study_general()]).
+#'
 #' @section Dichotomous and ordinal scores:
 #' With `family = "binomial"` or `"ordinal"` in the G study, the D study
 #' describes the mean latent response: `tau`, `delta`, and `Delta` are in
@@ -436,6 +462,8 @@
 #'     \code{d_mean_vcov}}{Covariance matrices for the corresponding component
 #'     estimates. `single_obs_vcov` and `d_mean_vcov` are `NULL` when
 #'     `se_available` is `FALSE`.}
+#'   \item{\code{coefficient_gradients}}{A matrix with the derivatives of G
+#'     and Phi with respect to the single-observation components.}
 #'   \item{Design information}{\code{g_design}, \code{d_design},
 #'     \code{object_of_measurement}, \code{component_mapping},
 #'     \code{universe_sizes}, \code{d_sizes}, \code{facet_status}, and
@@ -456,11 +484,20 @@
 #'   \item{\code{variable_results}}{A data frame with `tau`, `delta`,
 #'     `Delta`, `G`, and `Phi` for each variable, with standard errors.}
 #'   \item{\code{composite_results}}{A data frame with the same quantities
-#'     for the composite, with standard errors.}
+#'     for the composite, with standard errors. From a G study with
+#'     `method = "bayes"`, this table and `variable_results` have the bounds of
+#'     the credible intervals, `lower` and `upper`, the ANOVA estimates,
+#'     `anova_estimate`, and the medians under other priors, `lkj_2` and
+#'     `half_normal`.}
+#'   \item{\code{coefficient_gradients}}{A matrix with the derivatives of G
+#'     and Phi of the composite with respect to the variances and covariances
+#'     estimated in the G study.}
 #'   \item{\code{composite_components}}{A data frame with the composite of
 #'     each effect and its standard error.}
 #'   \item{\code{effective_weights}}{A data frame with the weight of each
-#'     variable and its share of the composite `tau`, `delta`, and `Delta`.}
+#'     variable and its share of the composite `tau`, `delta`, and `Delta`,
+#'     with the bounds of the credible intervals from a G study with
+#'     `method = "bayes"`.}
 #'   \item{\code{d_mean_matrices}, \code{d_mean_se_matrices}}{For each
 #'     D-study effect, the matrix of mean-score components over the variables
 #'     and the matrix of their standard errors.}
@@ -468,6 +505,18 @@
 #'     of unbalanced data, for each effect the matrix of divisors of the
 #'     G-study components and the matrix of the shares of the mean-score
 #'     components in relative error.}
+#'   \item{\code{covariance_results}, \code{correlation_results}}{From a G
+#'     study with `method = "bayes"`, data frames with the elements of `tau`,
+#'     `delta`, and `Delta` and their correlations, with the columns of
+#'     `composite_results`.}
+#'   \item{\code{d_mean_correlation_matrices}}{From a G study with
+#'     `method = "bayes"`, the median correlations of each D-study effect.}
+#'   \item{\code{coefficient_draws}, \code{variable_coefficient_draws},
+#'     \code{level}, \code{anova_message}}{From a G study with
+#'     `method = "bayes"`, the posterior draws of `tau`, `delta`, `Delta`, `G`,
+#'     and `Phi` of the composite, a list with those of each variable, the
+#'     level of the credible intervals, and, without ANOVA estimates, the
+#'     reason.}
 #'   \item{Design information}{\code{g_design}, \code{d_design},
 #'     \code{object_of_measurement}, \code{variable_facet},
 #'     \code{variable_levels}, \code{component_mapping}, \code{weights},

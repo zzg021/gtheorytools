@@ -9,7 +9,8 @@ compare_d_studies(
   universe_sizes,
   d_sizes,
   d_design = NULL,
-  d_nesting = NULL
+  d_nesting = NULL,
+  reference = NULL
 )
 }
 \arguments{
@@ -29,6 +30,12 @@ per row, or a named numeric vector for one D study.}
 \item{d_nesting}{\code{"F2:F1"} or \code{"F1:F2"}, required when a fully crossed
 G study is recoded to a nested design. It is \code{"F2:F1"} for a nested
 G study.}
+
+\item{reference}{The number of the D study, its row in \code{scenarios}, with
+which the others are compared. The result then has the difference in G
+and in Phi of each D study from this one, with standard errors that
+account for the variance components the D studies share (see
+\code{\link[=compare_d_studies_general]{compare_d_studies_general()}}).}
 }
 \value{
 An object of class \code{d_study_comparison}, a list with the following
@@ -42,14 +49,18 @@ the \code{warning} and \code{error} messages. See \code{\link[=d_study]{d_study(
 definitions of the variances and coefficients. From a G study with
 \code{method = "bayes"}, the estimates are posterior medians, the \code{se_}
 columns posterior standard deviations, and \code{lower_G}, \code{upper_G},
-\code{lower_Phi}, and \code{upper_Phi} the bounds of the credible intervals.}
+\code{lower_Phi}, and \code{upper_Phi} the bounds of the credible intervals. With
+\code{reference}, \code{diff_G} and \code{diff_Phi} are the coefficients less those of
+the reference D study, with their \code{se_diff_} columns and, with
+\code{method = "bayes"}, \code{lower_diff_} and \code{upper_diff_} columns.}
 \item{\code{coefficient_draws}, \code{level}}{From a G study with
 \code{method = "bayes"}, a list with the matrix of posterior draws of \code{tau},
 \code{delta}, \code{Delta}, \code{G}, and \code{Phi} of each D study, and the level of the
 credible intervals.}
 \item{Design information}{\code{g_design}, \code{d_design},
 \code{d_nesting}, \code{universe_sizes},
-\code{facet_columns}, and \code{fixed_facet}, which apply to all rows.}
+\code{facet_columns}, \code{fixed_facet}, and \code{reference}, which
+apply to all rows.}
 }
 }
 \description{
@@ -77,6 +88,14 @@ compare_d_studies(
   g_prt,
   universe_sizes = c(F1 = Inf, F2 = Inf),
   d_sizes = data.frame(F1 = 1:6, F2 = c(12, 6, 4, 3, 2, 2))
+)
+
+# The same D studies, each compared with the third, 3 tasks with 4 raters.
+compare_d_studies(
+  g_prt,
+  universe_sizes = c(F1 = Inf, F2 = Inf),
+  d_sizes = data.frame(F1 = 1:6, F2 = c(12, 6, 4, 3, 2, 2)),
+  reference = 3
 )
 
 # Tasks fixed in the G study: the task sizes can be omitted (Table 4.8).

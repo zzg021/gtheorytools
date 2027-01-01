@@ -3,13 +3,15 @@
 
 # A G study given 7 draws of its variance components, as a Bayesian G study has
 # them.
-with_draws <- function(g, level = 0.8) {
+with_draws <- function(g, level = 0.8, two_levels = character(0)) {
   effects <- names(g$variance_component)
   set.seed(1)
   draws <- matrix(rexp(7 * length(effects)), nrow = 7, dimnames = list(NULL, effects))
   g$variance_component_draws <- draws
   g$variance_component_vcov <- cov(draws)
-  g$bayes_settings <- list(level = level)
+  has_two_levels <- effects %in% two_levels
+  names(has_two_levels) <- effects
+  g$bayes_settings <- list(level = level, has_two_levels = has_two_levels)
   return(g)
 }
 
@@ -133,6 +135,26 @@ test_that("A D study from draws is the D study of each draw", {
   expect_d_study_of_each_draw(g_pi, c(i = Inf))
 })
 
+test_that("Quantities that use an effect with 2 levels have no posterior SD", {
+  g <- g_study_general(brennan_p_x_i_x_o, design = "p x i x o")
+  g_draws <- with_draws(g, two_levels = c("o", "po", "io"))
+  sizes <- c(i = 4, o = 2)
+  d <- d_study_general(g_draws, "p", c(i = Inf, o = Inf), sizes)
+  # po is in relative error, and o and io are in absolute error.
+  expect_identical(
+    is.na(d$coefficient_results$standard_error), c(FALSE, TRUE, TRUE, FALSE, FALSE)
+  )
+  has_no_sd <- d$d_mean_results$effect[is.na(d$d_mean_results$standard_error)]
+  expect_setequal(has_no_sd, c("o", "po", "io"))
+  # With occasions fixed, po is in the universe-score variance, and items for
+  # each occasion, i:o, contain i and io.
+  d <- d_study_general(g_draws, "p", c(i = Inf, o = 2), sizes, "p x (i:o)")
+  expect_identical(
+    is.na(d$coefficient_results$standard_error), c(TRUE, FALSE, TRUE, FALSE, FALSE)
+  )
+  expect_false(anyNA(d$coefficient_results[c("lower", "upper")]))
+})
+
 test_that("Comparisons carry the draws, and designs are selected by probability", {
   g <- g_study(
     brennan_p_x_r_in_t, p = "p", f1 = "t", f2 = "r", design = "partially_nested"
@@ -141,7 +163,9 @@ test_that("Comparisons carry the draws, and designs are selected by probability"
   universe_sizes <- c(F1 = Inf, F2 = Inf)
   d_sizes <- data.frame(F1 = c(1, 3, 6), F2 = c(12, 4, 2.5))
   expect_warning(
-    comparison <- compare_d_studies(g, universe_sizes = universe_sizes, d_sizes = d_sizes),
+    comparison <- compare_d_studies(
+      g, universe_sizes = universe_sizes, d_sizes = d_sizes, reference = 2
+    ),
     "1 of 3 D-study scenarios failed"
   )
   d <- d_study(g, universe_sizes = universe_sizes, d_sizes = c(F1 = 3, F2 = 4))
@@ -151,6 +175,18 @@ test_that("Comparisons carry the draws, and designs are selected by probability"
     unname(unlist(comparison$scenarios[2, interval_columns])),
     c(t(as.matrix(d$coefficient_results[4:5, c("lower", "upper")])))
   )
+
+  # The difference from the second D study in each draw.
+  first <- d_study(g, universe_sizes = universe_sizes, d_sizes = c(F1 = 1, F2 = 12))
+  for (quantity in c("G", "Phi")) {
+    difference <- first$coefficient_draws[, quantity] - d$coefficient_draws[, quantity]
+    expect_equal(
+      unname(unlist(comparison$scenarios[
+        1, paste0(c("diff_", "se_diff_", "lower_diff_", "upper_diff_"), quantity)
+      ])),
+      unname(c(median(difference), sd(difference), quantile(difference, c(0.1, 0.9))))
+    )
+  }
 
   # A target between the third and fourth largest of the 7 draws of G.
   G_draws <- sort(d$coefficient_draws[, "G"], decreasing = TRUE)
@@ -167,13 +203,10 @@ test_that("Arguments of method = \"bayes\" are checked", {
     g_study_general(brennan_p_x_i, design = "p x i", bayes_options = list(seed = 1)),
     "bayes_options is for method"
   )
-  for (arguments in list(list(family = "binomial"), list(family = "ordinal"),
-                         list(variables = "i"))) {
+  for (family in c("binomial", "ordinal")) {
     expect_error(
-      do.call(g_study_general, c(
-        list(brennan_p_x_i, design = "p x i", method = "bayes"), arguments
-      )),
-      "univariate studies of continuous scores"
+      g_study_general(brennan_p_x_i, design = "p x i", method = "bayes", family = family),
+      "for continuous scores"
     )
   }
   comparison <- compare_d_studies_general(

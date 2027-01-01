@@ -318,6 +318,70 @@ Both variables have 12 items. Unequal passage weights reduce the divisor
 for the first variable's passage variance to 2.88. For the second variable,
 equal weights give a divisor of 3.
 
+## Bayesian estimates
+
+With 10 persons and six items, the variance and covariance components are
+uncertain. `method = "bayes"` fits the model with `brms` and gives posterior
+draws of every component. It needs a C++ toolchain and takes a few minutes, so
+this section shows the code and quotes its results.
+
+```{r g-v-bayes, eval = FALSE}
+g_v_bayes <- g_study_general(
+  brennan_p_x_i_x_v,
+  design = "p x i x v",
+  method = "bayes",
+  variables = "v",
+  bayes_options = list(seed = 1)
+)
+g_v_bayes
+```
+
+For each effect, the output gives posterior medians, credible intervals,
+and the ANOVA estimates. The median correlation between the two universe
+scores is .61, with a 95% interval from −.70 to .98, and the ANOVA estimate is
+.87. The data say little about this correlation.
+
+The estimates therefore depend on the priors. By default, each standard
+deviation has a half Student-t prior, and each correlation matrix has the
+uniform prior LKJ(1). The output also gives the medians under two other
+priors. With LKJ(2), which favors correlations near zero, the median
+correlation falls to .40.
+
+The D study is computed for each draw.
+
+```{r d-v-bayes, eval = FALSE}
+d_v_bayes <- d_study_general(
+  g_v_bayes,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf),
+  d_sizes = c(i = 8),
+  weights = c(.75, .25)
+)
+d_v_bayes
+```
+
+The composite has a median $G$ of .62, with a 95% interval from .05 to .89.
+The ANOVA estimate is .72. With few persons and items, posterior medians
+of the composite coefficients tend to be too low, more so with more variables,
+so report the interval and compare the median with the ANOVA estimate.
+
+A comparison gives the posterior probability that each number of items
+meets a target.
+
+```{r compare-v-bayes, eval = FALSE}
+comparison_v_bayes <- compare_d_studies_general(
+  g_v_bayes,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf),
+  d_sizes = list(i = c(8, 12, 16, 24)),
+  weights = c(.75, .25)
+)
+find_d_designs(comparison_v_bayes, coefficient = "G", target = 0.7, probability = 0.7)
+```
+
+Only 24 items give a probability of at least .70 that $G \geq .70$. That
+probability is .72. By the ANOVA estimates, eight items were enough.
+
 ## Reference
 
 Brennan, R. L. (2001). *Generalizability theory*. Springer.

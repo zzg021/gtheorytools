@@ -9,8 +9,14 @@
   level = 0.95
 )
 
-# `bayes_options` added to the defaults.
-.resolve_bayes_options <- function(bayes_options) {
+# `bayes_options` added to the defaults, or NULL with another method.
+.resolve_bayes_options <- function(bayes_options, method = "bayes") {
+  if (method != "bayes") {
+    if (!is.null(bayes_options)) {
+      stop("bayes_options is for method = \"bayes\".", call. = FALSE)
+    }
+    return(NULL)
+  }
   if (!requireNamespace("brms", quietly = TRUE)) {
     stop("method = \"bayes\" needs the brms package.", call. = FALSE)
   }
@@ -42,37 +48,83 @@
   return(result)
 }
 
-# The priors of the standard deviations: Student-t with 3 degrees of freedom
-# and scale `score_sd`, which brms truncates at zero. A prior that the user
-# gives for a whole class, "sd" or "sigma", replaces the default of that
-# class; one for a single random effect is added to the defaults.
+# The Student-t prior with 3 degrees of freedom and scale `score_sd` of a
+# standard deviation, which brms truncates at zero.
+.sd_prior <- function(score_sd) {
+  return(paste0("student_t(3, 0, ", signif(score_sd, 4), ")"))
+}
+
+# The default priors with those of the user. A prior that the user gives for a
+# whole class, such as "sd", replaces the default of that class, for the same
+# variable in a multivariate study; one for a single random effect is added.
+.add_user_prior <- function(default_prior, user_prior) {
+  if (is.null(user_prior)) {
+    return(default_prior)
+  }
+  is_whole_class <- !nzchar(user_prior$group) & !nzchar(user_prior$coef)
+  user_class <- paste(user_prior$class, user_prior$resp)[is_whole_class]
+  is_replaced <- paste(default_prior$class, default_prior$resp) %in% user_class
+  return(c(default_prior[!is_replaced, ], user_prior))
+}
+
+# The priors of a univariate study.
 .brms_prior <- function(user_prior, score_sd) {
-  distribution <- paste0("student_t(3, 0, ", signif(score_sd, 4), ")")
-  result <- c(
+  distribution <- .sd_prior(score_sd)
+  default_prior <- c(
     brms::set_prior(distribution, class = "sd"),
     brms::set_prior(distribution, class = "sigma")
   )
-  if (is.null(user_prior)) {
-    return(result)
-  }
-  is_whole_class <- !nzchar(user_prior$group) & !nzchar(user_prior$coef)
-  is_replaced <- result$class %in% user_prior$class[is_whole_class]
-  return(c(result[!is_replaced, ], user_prior))
+  return(.add_user_prior(default_prior, user_prior))
 }
 
-# The model of method = "reml" fitted by Markov chain Monte Carlo.
-# `bayes_options` is the result of .resolve_bayes_options().
-.fit_brms <- function(formula, model_data, bayes_options) {
-  model_data <- model_data[!is.na(model_data$score), ]
-  score_sd <- sd(model_data$score)
-  if (!is.finite(score_sd) || score_sd == 0) {
+# Stop unless scores with the standard deviation `score_sd` can be fitted.
+.check_score_sd <- function(score_sd) {
+  if (any(!is.finite(score_sd) | score_sd == 0)) {
     stop("method = \"bayes\" needs finite scores that are not all equal.", call. = FALSE)
   }
+  return(invisible(NULL))
+}
+
+# The data of a brms model in which each cell of the random effects in `terms`,
+# such as "p:h", is a level of its own. brms names the levels of an interaction
+# by joining those of its facets with "_", so level "1_1" of p with "1" of h
+# and level "1" of p with "1_1" of h would be one level. The levels of such
+# facets are replaced by their numbers.
+.distinct_brms_levels <- function(model_data, terms) {
+  for (term in terms) {
+    facets <- strsplit(term, ":", fixed = TRUE)[[1]]
+    cells <- unique(model_data[facets])
+    joined_names <- do.call(paste, c(unname(as.list(cells)), sep = "_"))
+    if (anyDuplicated(joined_names) > 0) {
+      model_data[facets] <- lapply(
+        model_data[facets], function(levels_of_facet) factor(as.integer(levels_of_facet))
+      )
+    }
+  }
+  return(model_data)
+}
+
+# The model of method = "reml" fitted by Markov chain Monte Carlo. `terms`
+# holds the terms of its random effects, and `bayes_options` is the result of
+# .resolve_bayes_options().
+.fit_brms <- function(formula, model_data, terms, bayes_options) {
+  model_data <- model_data[!is.na(model_data$score), ]
+  model_data <- .distinct_brms_levels(model_data, terms)
+  score_sd <- sd(model_data$score)
+  .check_score_sd(score_sd)
+  prior <- .brms_prior(bayes_options$prior, score_sd)
+  return(.sample_brms(formula, model_data, prior, bayes_options, "^sd_|^sigma$"))
+}
+
+# A brms model fitted by Markov chain Monte Carlo, with its diagnostics. R-hat
+# and the effective sample size are those of the parameters whose names match
+# `parameter_pattern`.
+.sample_brms <- function(formula, model_data, prior, bayes_options, parameter_pattern) {
   brm_arguments <- bayes_options[names(bayes_options) != "level"]
   brm_arguments$formula <- formula
   brm_arguments$data <- model_data
   brm_arguments$family <- gaussian()
-  brm_arguments$prior <- .brms_prior(bayes_options$prior, score_sd)
+  brm_arguments$prior <- prior
 
   captured_warnings <- character()
   fit <- withCallingHandlers(
@@ -83,8 +135,7 @@
     }
   )
 
-  # R-hat and the effective sample size are those of the standard deviations.
-  parameters <- grep("^sd_|^sigma$", brms::variables(fit), value = TRUE)
+  parameters <- grep(parameter_pattern, brms::variables(fit), value = TRUE)
   n_draws <- brms::ndraws(fit)
   sampler <- brms::nuts_params(fit)
   diagnostics <- list(
@@ -109,17 +160,21 @@
   return(result)
 }
 
-# The random effects with fewer than 5 levels, with their numbers of levels:
-# the data say little about these variances, so their estimates depend on the
-# priors.
-.few_levels <- function(fit, design) {
+# The number of levels of each effect of a univariate study, NA for the
+# residual.
+.n_effect_levels <- function(fit, design) {
   terms <- design$lmer_terms[design$random_effects]
-  n_levels <- unlist(brms::ngrps(fit))[terms]
-  labels <- vapply(
-    design$random_effects, .effect_label, character(1), facet_columns = design$facet_columns
-  )
-  has_few <- n_levels < 5
-  return(paste0(labels[has_few], " (", n_levels[has_few], ")", recycle0 = TRUE))
+  result <- c(unlist(brms::ngrps(fit))[terms], NA)
+  names(result) <- c(design$random_effects, design$residual_effect)
+  return(result)
+}
+
+# The effects with fewer than 5 levels, with their numbers of levels: the
+# data say little about these variances, so their estimates depend on the
+# priors.
+.few_levels <- function(n_levels, effect_labels) {
+  has_few <- !is.na(n_levels) & n_levels < 5
+  return(paste0(effect_labels[has_few], " (", n_levels[has_few], ")", recycle0 = TRUE))
 }
 
 # The priors of a fit, as brms used them.
@@ -135,15 +190,78 @@
   return(apply(draws, 2, median))
 }
 
-# Add the bounds of the equal-tailed credible intervals to a table of
-# estimates. The first column of the table names the columns of `draws`; a row
-# without draws has NA.
-.add_intervals <- function(table, draws, level) {
+# The bounds of the equal-tailed credible interval of each column of a matrix
+# of draws.
+.draw_intervals <- function(draws, level) {
   tail_probability <- (1 - level) / 2
+  result <- data.frame(
+    lower = apply(draws, 2, quantile, probs = tail_probability),
+    upper = apply(draws, 2, quantile, probs = 1 - tail_probability)
+  )
+  rownames(result) <- NULL
+  return(result)
+}
+
+# Add the bounds of the credible intervals to a table of estimates. The first
+# column of the table names the columns of `draws`; a row without draws has NA.
+.add_intervals <- function(table, draws, level) {
+  intervals <- .draw_intervals(draws, level)
   columns <- match(table[[1]], colnames(draws))
-  table$lower <- unname(apply(draws, 2, quantile, probs = tail_probability))[columns]
-  table$upper <- unname(apply(draws, 2, quantile, probs = 1 - tail_probability))[columns]
+  table$lower <- intervals$lower[columns]
+  table$upper <- intervals$upper[columns]
   return(table)
+}
+
+# The posterior SD of a component is not reported for an effect with 2
+# levels. The density of the SD s of an effect with n levels falls as s^-4 in
+# the half Student-t prior and, with a flat prior of the mean, as s^-(n - 1)
+# in the likelihood, so with n = 2 the posterior variance of s^2 is infinite.
+# The Student-t prior that brms gives the grand mean of a univariate study
+# makes the likelihood fall as s^-n in the far tail. The posterior variance is
+# then finite, but its estimate from the draws has infinite sampling variance.
+#
+# Row r of `weights` holds the coefficients of a quantity in the G-study
+# components, and the quantity has no posterior SD when it uses a component
+# marked in `has_two_levels`.
+.uses_two_levels <- function(weights, has_two_levels) {
+  return(as.vector((weights != 0) %*% has_two_levels) > 0)
+}
+
+# The covariance matrix of posterior draws, NA for the columns in `without_sd`.
+.draw_vcov <- function(draws, without_sd) {
+  result <- cov(draws)
+  result[without_sd, ] <- NA_real_
+  result[, without_sd] <- NA_real_
+  return(result)
+}
+
+# Posterior medians, SDs, and credible intervals: a row for each column of a
+# matrix of draws, with an NA SD for the columns in `without_sd`.
+.draw_table <- function(draws, level, without_sd) {
+  result <- data.frame(
+    estimate = .draw_medians(draws),
+    standard_error = ifelse(without_sd, NA_real_, apply(draws, 2, sd)),
+    .draw_intervals(draws, level)
+  )
+  rownames(result) <- NULL
+  return(result)
+}
+
+# Whether tau, delta, Delta, G, and Phi have no posterior SD. The first three
+# are linear in the mean-score components, with the coefficients in `weights`,
+# and `without_sd` marks the components without one. G and Phi are between 0
+# and 1, so they always have one.
+.coefficients_without_sd <- function(weights, without_sd) {
+  variances <- weights[c("tau", "delta", "Delta"), , drop = FALSE]
+  return(c(.uses_two_levels(variances, without_sd), FALSE, FALSE))
+}
+
+.print_few_levels <- function(few_levels) {
+  if (length(few_levels) > 0) {
+    cat("Effects with fewer than 5 levels, whose estimates depend on the priors: ",
+        paste(few_levels, collapse = ", "), "\n", sep = "")
+  }
+  return(invisible(NULL))
 }
 
 .print_posterior_note <- function(level) {
@@ -152,14 +270,14 @@
   return(invisible(NULL))
 }
 
-.print_brms_fit_diagnostics <- function(diagnostics) {
-  cat(
-    "Sampling of the standard deviations: ", diagnostics$n_draws, " draws, largest R-hat ",
-    format(round(diagnostics$max_rhat, 3), nsmall = 3), ", smallest effective\n",
+.print_brms_fit_diagnostics <- function(diagnostics, parameters = "standard deviations") {
+  summary_text <- paste0(
+    "Sampling of the ", parameters, ": ", diagnostics$n_draws, " draws, largest R-hat ",
+    format(round(diagnostics$max_rhat, 3), nsmall = 3), ", smallest effective ",
     "sample size ", round(diagnostics$min_ess), ", divergent transitions ",
-    diagnostics$n_divergent, "\n",
-    sep = ""
+    diagnostics$n_divergent
   )
+  cat(strwrap(summary_text, width = 80), sep = "\n")
   if (length(diagnostics$brms_warnings) > 0) {
     cat("brms warnings:\n")
     cat(paste0("  - ", gsub("\n", "\n    ", diagnostics$brms_warnings)), sep = "\n")

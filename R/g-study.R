@@ -454,13 +454,19 @@
 #' and [find_d_designs()] can select D studies by the posterior probability
 #' of meeting a target. The variance of an effect with few levels has a wide
 #' interval and depends on its prior; the printed result names the effects
-#' with fewer than 5 levels.
+#' with fewer than 5 levels. A component that uses an effect with fewer than 3
+#' levels has an `NA` standard error: its posterior standard deviation is
+#' infinite, or cannot be estimated reliably from draws. With 3 to about 7
+#' levels the standard error varies from run to run, and the interval is a
+#' better summary.
 #'
 #' The printed result gives the largest R-hat, the smallest effective sample
 #' size, and the number of divergent transitions, with the warnings of brms.
 #' An R-hat above 1.01 or an effective sample size below 400 calls for more
 #' iterations, and divergent transitions for a larger `adapt_delta`, such as
 #' `bayes_options = list(control = list(adapt_delta = 0.999))`.
+#'
+#' For a multivariate study, see also Bayesian multivariate estimates.
 #'
 #' @section Multivariate G studies:
 #' With `variables = "v"`, the levels of the facet v are the variables of a
@@ -505,6 +511,43 @@
 #' covariance component of balanced data it is larger than Eq. 9.53. An
 #' effect with 1 degree of freedom, as a linked facet with two levels has,
 #' gives its covariance components an `NA` standard error.
+#'
+#' @section Bayesian multivariate estimates:
+#' With `variables` and `method = "bayes"`, brms fits the scores of the
+#' variables as the responses of one model with the effects of
+#' `method = "reml"`. A linked effect has a standard deviation for each
+#' variable and a correlation matrix, and an effect nested within the variables
+#' has a standard deviation for each. With every facet linked, the residuals
+#' also have a correlation matrix, and a score that is missing for some of the
+#' variables of a cell is a parameter of the model.
+#'
+#' The mean of each variable has a flat prior, each standard deviation a half
+#' Student-t prior with 3 degrees of freedom and scale equal to the standard
+#' deviation of the scores of its variable, and each correlation matrix the
+#' prior LKJ(1), which is uniform over correlation matrices. In
+#' [brms::set_prior()], the correlations of the random effects have the class
+#' `"cor"` and those of the residuals the class `"rescor"`. With
+#' `resp = "v1"`, a prior is for the first level of the facet v; without
+#' `resp`, a prior for a mean or a standard deviation is for every variable that
+#' has none of its own. The `group` may be an effect of the design, as in
+#' `brms::set_prior("normal(0, 1)", class = "sd", group = "i:h", resp = "v1")`.
+#'
+#' Two comparisons show how much the results depend on the priors. The ANOVA
+#' estimates are given beside the posterior medians. The posterior medians
+#' under two other priors come from the same draws with new weights: `lkj_2`
+#' has LKJ(2) instead of LKJ(1) for every correlation matrix, and
+#' `half_normal` a half-normal prior with half the scale for every standard
+#' deviation. They are `NA` when `bayes_options` replaces the default prior in
+#' question, or when the weights leave an effective number of draws below 100.
+#'
+#' With few persons or few items, the data say little about the correlations.
+#' The posterior medians of the correlations of universe scores and of the
+#' composite's G and Phi then tend to be too low, more so with more variables,
+#' and their intervals may cover the true values less often than their level.
+#'
+#' Each quantity is computed for every draw before it is summarized, so the
+#' median of a sum is not the sum of the medians, and the median of a
+#' correlation is not the correlation of the medians.
 #'
 #' @section Dichotomous scores:
 #' `family = "binomial"` fits a logit model with a grand mean, normal random
@@ -562,8 +605,9 @@
 #'     matrix of posterior draws of the fitted components, one column per
 #'     effect.}
 #'   \item{\code{bayes_settings}}{With `method = "bayes"`, the priors, the
-#'     level of the credible intervals, and the effects with fewer than 5
-#'     levels.}
+#'     level of the credible intervals, the effects with fewer than 5 levels
+#'     (\code{few_levels}), and whether each effect has
+#'     fewer than 3 levels (\code{has_two_levels}).}
 #'   \item{\code{fit}}{The fitted `lmer`, `glmer`, `glmmTMB`, or `brms` model.}
 #'   \item{\code{fit_diagnostics}}{Singularity and convergence information,
 #'     with messages and warnings from the fit. With `method = "bayes"`, the
@@ -594,7 +638,13 @@
 #' \describe{
 #'   \item{\code{variance_components}}{A data frame with a row for each
 #'     variance component (`variable_1` equal to `variable_2`) and each
-#'     covariance component, with standard errors.}
+#'     covariance component, with standard errors. With `method = "bayes"`, the
+#'     columns `lower` and `upper` bound the credible intervals,
+#'     `anova_estimate` is the ANOVA estimate, and `lkj_2` and `half_normal`
+#'     are the medians under other priors (see Bayesian multivariate
+#'     estimates).}
+#'   \item{\code{correlations}}{With `method = "bayes"`, a data frame with the
+#'     same columns for each correlation of an effect.}
 #'   \item{\code{component_matrices}, \code{standard_error_matrices}}{For
 #'     each effect, the matrix of variance and covariance components over the
 #'     variables and the matrix of their standard errors. An effect with a
@@ -608,9 +658,18 @@
 #'   \item{\code{fit}, \code{fit_diagnostics}, \code{formula}}{With
 #'     `method = "reml"`, the glmmTMB fit, of the scores of each variable
 #'     divided by their SD, its convergence diagnostics, and the model
-#'     formula.}
+#'     formula. With `method = "bayes"`, the brms fit, its diagnostics as
+#'     above, and its formula.}
 #'   \item{\code{estimates}, \code{estimate_vcov}}{The estimates as computed
 #'     and their covariance matrix.}
+#'   \item{\code{variance_component_draws}, \code{bayes_settings}}{With
+#'     `method = "bayes"`, the matrix of posterior draws of the components, one
+#'     column per row of `variance_components`, and the settings as above, with
+#'     the weights of the draws under the other priors
+#'     (\code{prior_weights}).}
+#'   \item{\code{anova_study}, \code{anova_message}}{With `method = "bayes"`,
+#'     the G study by `method = "anova"`, or the message of the error that
+#'     prevented it.}
 #'   \item{Design information}{\code{g_design}, \code{parents},
 #'     \code{facet_columns}, \code{variable_facet}, \code{variable_levels},
 #'     \code{linked_facets}, \code{independent_facets} (those nested within
@@ -693,6 +752,14 @@
 #'   g_study_general(brennan_p_x_i_x_v, design = "p x i x v", variables = "v")
 #' }
 #'
+#' # Bayesian estimates of the same study.
+#' \dontrun{
+#' g_study_general(
+#'   brennan_p_x_i_x_v, design = "p x i x v", method = "bayes", variables = "v",
+#'   bayes_options = list(seed = 1)
+#' )
+#' }
+#'
 #' # The levels of h as three variables, with 2, 4, and 2 items of their own
 #' # (Table 9.1).
 #' g_study_general(
@@ -730,12 +797,8 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
   if (family == "gaussian" && method == "ml") {
     stop("method = \"ml\" is for family = \"binomial\" or \"ordinal\".", call. = FALSE)
   }
-  if (method == "bayes" && (family != "gaussian" || !is.null(variables))) {
-    stop(
-      "method = \"bayes\" is for univariate studies of continuous scores: omit ",
-      "family and variables.",
-      call. = FALSE
-    )
+  if (method == "bayes" && family != "gaussian") {
+    stop("method = \"bayes\" is for continuous scores: omit family.", call. = FALSE)
   }
   if (family != "gaussian" && (!is.null(variables) || method == "anova")) {
     stop(
@@ -745,7 +808,7 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
   }
   if (!is.null(variables)) {
     result <- .fit_multivariate_g_study(
-      data, design, facets, score_column, fixed, method, variables
+      data, design, facets, score_column, fixed, method, variables, bayes_options
     )
     return(result)
   }
@@ -758,11 +821,7 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
 # The G study of g_study_general(). g_study() also gives `model_names`.
 .fit_g_study <- function(data, design, facets, score_column, fixed, method,
                          model_names = NULL, family = "gaussian", bayes_options = NULL) {
-  if (method == "bayes") {
-    bayes_options <- .resolve_bayes_options(bayes_options)
-  } else if (!is.null(bayes_options)) {
-    stop("bayes_options is for method = \"bayes\".", call. = FALSE)
-  }
+  bayes_options <- .resolve_bayes_options(bayes_options, method)
   design <- .build_g_study_design(design, facets, score_column, model_names)
   fixed_facets <- .resolve_fixed_facets(fixed, design)
   dat_for_lmer <- .prepare_g_study_data(data, design)
@@ -831,7 +890,8 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
       n_quadrature <- 15
     }
     if (method == "bayes") {
-      fit_result <- .fit_brms(formula, model_data, bayes_options)
+      terms <- design$lmer_terms[design$random_effects]
+      fit_result <- .fit_brms(formula, model_data, terms, bayes_options)
     } else {
       fit_result <- .fit_lmer_with_diagnostics(
         formula, model_data, family, method, n_quadrature
@@ -841,13 +901,16 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     fit_diagnostics <- fit_result$diagnostics
     if (method == "bayes") {
       draws <- .variance_component_draws(fit, design)
-      components <- list(
-        vc = .draw_medians(draws), se = apply(draws, 2, sd), vcov = cov(draws)
-      )
+      n_levels <- .n_effect_levels(fit, design)
+      has_two_levels <- !is.na(n_levels) & n_levels <= 2
+      vcov <- .draw_vcov(draws, has_two_levels)
+      components <- list(vc = .draw_medians(draws), se = sqrt(diag(vcov)), vcov = vcov)
+      fitted_labels <- effect_labels[match(fitted_effects, effect_names)]
       bayes_settings <- list(
         prior = .brms_prior_table(fit),
         level = bayes_options$level,
-        few_levels = .few_levels(fit, design)
+        few_levels = .few_levels(n_levels, fitted_labels),
+        has_two_levels = has_two_levels
       )
     } else {
       components <- .extract_variance_components(fit, design)
@@ -1020,9 +1083,10 @@ print.g_study_general <- function(x, ..., digits = 7) {
 .print_estimation_notes <- function(x, fixed_effects) {
   if (x$method == "bayes") {
     .print_posterior_note(x$bayes_settings$level)
-    if (length(x$bayes_settings$few_levels) > 0) {
-      cat("Effects with fewer than 5 levels, whose estimates depend on the priors: ",
-          paste(x$bayes_settings$few_levels, collapse = ", "), "\n", sep = "")
+    .print_few_levels(x$bayes_settings$few_levels)
+    if (any(x$bayes_settings$has_two_levels)) {
+      cat("A component that uses an effect with fewer than 3 levels has an NA standard\n")
+      cat("error: its posterior SD is infinite or unstable.\n")
     }
     .print_brms_fit_diagnostics(x$fit_diagnostics)
     return(invisible(NULL))
