@@ -63,27 +63,25 @@ item given on it. The result then has the \code{cost} of each D study, and
 An object of class \code{d_study_comparison_general}, a list with the
 following elements:
 \describe{
-\item{\code{scenarios}}{A data frame with one row per D study. Columns
-contain the row number (\code{scenario}), facet sample sizes, estimates of
-\code{tau}, \code{delta}, \code{Delta}, \code{G}, and \code{Phi}, and of \code{EAP} where it is
-defined, their \code{se_} columns, \code{se_available}, which is \code{TRUE} when
-all of them are finite, and \code{status} (\code{"ok"}, \code{"warning"}, or
-\code{"error"}) with the \code{warning} and \code{error} messages. See
-\code{\link[=d_study_general]{d_study_general()}} for the
-definitions of the variances and coefficients. With variables, the
-estimates are those of the composite, and a facet nested within the
-variables has a size column for each variable, such as \code{i_a} and
-\code{i_b}. From a G study with \code{method = "bayes"}, the estimates are
-posterior medians, the \code{se_} columns posterior standard deviations, and
-\code{lower_G}, \code{upper_G}, \code{lower_Phi}, and \code{upper_Phi}, with \code{lower_EAP}
-and \code{upper_EAP} where \code{EAP} is defined, the bounds of the credible
-intervals; with variables, \code{anova_G} and \code{anova_Phi} are the
-ANOVA estimates. With \code{reference}, \code{diff_G} and \code{diff_Phi} are the
-coefficients less those of the reference D study, with their
-\code{se_diff_} columns and, with \code{method = "bayes"}, \code{lower_diff_} and
-\code{upper_diff_} columns. With \code{cut_score}, \code{Phi_lambda} and
-\code{se_Phi_lambda} are the index of dependability for it and its standard
-error. With \code{cost}, \code{cost} is the cost of each D study.}
+\item{\code{scenarios}}{A data frame with one row per D study: the row
+number (\code{scenario}), the facet sample sizes, and the estimates of \code{tau},
+\code{delta}, \code{Delta}, \code{G}, and \code{Phi} (see \code{\link[=d_study_general]{d_study_general()}}), and of \code{EAP}
+where it is defined, with their \code{se_} columns. \code{se_available} is \code{TRUE}
+when all of these are finite, and \code{status} is \code{"ok"}, \code{"warning"}, or
+\code{"error"}, with the \code{warning} and \code{error} messages.
+
+The arguments add columns: \code{reference} the differences \code{diff_G} and
+\code{diff_Phi} from the reference D study, with their \code{se_diff_} columns;
+\code{cut_score} the index \code{Phi_lambda} and \code{se_Phi_lambda}; and \code{cost} the
+\code{cost} of each D study.
+
+With variables, the estimates are those of the composite, and a facet
+nested within the variables has a size column for each variable, such as
+\code{i_a} and \code{i_b}. From a G study with \code{method = "bayes"}, the estimates
+are posterior medians and the \code{se_} columns posterior standard
+deviations, with the bounds of the credible intervals in \code{lower_} and
+\code{upper_} columns for the coefficients and their differences; with
+variables, \code{anova_G} and \code{anova_Phi} are the ANOVA estimates.}
 \item{\code{variable_scenarios}}{With variables, a data frame with one
 row for each D study and variable: \code{scenario}, \code{variable}, and the
 same estimates and other columns for that variable.}
@@ -91,20 +89,11 @@ same estimates and other columns for that variable.}
 mean-score component: \code{scenario}, \code{effect}, \code{effect_label}, and the part
 of the component in \code{delta} and in \code{Delta}. With variables, the
 components are those of the composite.}
-\item{\code{coefficient_jackknife}}{From a G study with \code{jackknife}, a
-list with the matrix of G and Phi of each D study with each level of the
-facet deleted.}
 \item{\code{coefficient_draws}, \code{level}}{From a G study with
 \code{method = "bayes"}, a list with the matrix of posterior draws of \code{tau},
 \code{delta}, \code{Delta}, \code{G}, \code{Phi}, and, where it is defined, \code{EAP} of each
 D study, those of the composite with variables, and the level of the
 credible intervals.}
-\item{\code{gradients}, \code{vcov_source}}{The derivatives of \code{G},
-\code{Phi}, \code{delta}, and \code{Delta} of each D study with respect to the G-study
-estimates, a matrix for each quantity with a row for each D study, and
-the G-study estimates and covariance information for differences
-between rows. Bayesian comparisons retain the original component
-draws to check that sets have the same draw order.}
 \item{Design information}{\code{g_design}, \code{d_design},
 \code{object_of_measurement}, \code{universe_sizes},
 \code{size_columns} (the names of the size columns of \code{scenarios}),
@@ -112,6 +101,11 @@ draws to check that sets have the same draw order.}
 \code{reference}, \code{cut_score}, and \code{cost}, which apply to all
 rows; with variables, also
 \code{variable_facet}, \code{variable_levels}, and \code{weights}.}
+\item{Used by other functions}{\code{coefficient_jackknife}, G and Phi of
+each D study with each level of the jackknife facet deleted;
+\code{gradients}, the derivatives of \code{G}, \code{Phi}, \code{delta}, and \code{Delta}
+with respect to the G-study estimates; and \code{vcov_source}, those
+estimates with their covariance matrix or posterior draws.}
 }
 }
 \description{
@@ -122,16 +116,10 @@ object of measurement, one D-study design, and one set of universe sizes.
 
 The D studies of a comparison use the same estimated variance components,
 so their coefficients are correlated, and the standard error of a
-difference is often much smaller than those of the two coefficients. With
-\eqn{\mathbf g_1}{g1} and \eqn{\mathbf g_0}{g0} the derivatives of a
-coefficient with respect to the estimated components in a D study and in
-the reference, and \eqn{V} the covariance matrix of the estimates, the
-delta method gives
-\deqn{SE = \sqrt{(\mathbf g_1 - \mathbf g_0)^\top V
-  (\mathbf g_1 - \mathbf g_0)}.}{SE = sqrt((g1 - g0)' V (g1 - g0)).}
-From a G study with \code{jackknife}, the difference in G or Phi is computed with
-each level of its facet deleted, and from a G study with
-\code{method = "bayes"}, it is computed for each posterior draw.
+difference is often much smaller than those of the two coefficients. It is
+computed by the delta method. From a G study with \code{jackknife}, the
+difference in G or Phi is computed with each level of its facet deleted, and
+from a G study with \code{method = "bayes"}, for each posterior draw.
 }
 
 \section{Multivariate G studies}{

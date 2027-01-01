@@ -1,13 +1,9 @@
 # Multivariate G study (Brennan 2001, Ch. 9). The variables are the levels of
-# one facet of the design string, v. A facet nested within v has its own
-# conditions for each variable; the other facets have the same conditions for
-# every variable and are called linked. An effect whose facets are all linked
-# has a variance for each variable and a covariance for each pair of
-# variables; an effect with a facet nested within v has a variance for each
-# variable.
+# one facet, v. A facet crossed with v is linked; a facet nested within v has
+# its own conditions for each variable.
 
-# Check `variables`, the symbol of the facet whose levels are the variables,
-# and return it with the linked facets and those nested within it.
+# Check `variables`, the symbol of v, and return it with the linked facets and
+# those nested within it.
 .resolve_variable_facet <- function(variables, design, fixed, method) {
   .check_single_string(variables, "variables")
   facets <- names(design$parents)
@@ -98,8 +94,7 @@
 }
 
 # The values of one effect as a symmetric matrix over the variables. `index`
-# gives the effect and the positions j <= k of each value; an element without
-# a value is NA.
+# gives the effect and the positions j <= k of each value.
 .element_matrix <- function(effect, index, values, variable_levels) {
   n_variables <- length(variable_levels)
   result <- matrix(
@@ -120,12 +115,9 @@
 }
 
 # Degrees of freedom and mean products of the effects of the linked facets
-# (Brennan 2001, Sec. 9.4.2). `cell_means` has a row for each cell of the
-# linked facets and a column for each variable: the mean of the variable's
-# scores in the cell. TP(alpha) sums, over the alpha cells, the products of
-# the cell totals of two variables divided by the number of cells summed, and
-# the sums of products follow from the TP terms as sums of squares follow
-# from T terms. The diagonal holds the mean squares of the cell means.
+# (Brennan 2001, Sec. 9.4.2). `cell_means` has a row for each cell of the linked
+# facets and a column for each variable. The diagonal holds the mean squares of
+# the cell means.
 .mean_products <- function(cell_facets, cell_means, effect_names) {
   facet_sets <- lapply(effect_names, .parse_effect)
   names(facet_sets) <- effect_names
@@ -155,8 +147,7 @@
   return(list(df = df[effect_names], mean_products = mean_products))
 }
 
-# Two variables with no cell of the linked facets in common have no scores
-# that bear on their covariance components.
+# Covariance components need cells with scores on both variables.
 .check_common_cells <- function(common_cells, linked_columns) {
   no_common <- which(common_cells == 0 & upper.tri(common_cells), arr.ind = TRUE)
   if (nrow(no_common) > 0) {
@@ -171,15 +162,9 @@
   return(invisible(NULL))
 }
 
-# Covariance components of two variables, the columns of `cell_means`, from
-# the cells of the linked facets in which both have scores. Each cell holds
-# the mean of a variable's scores in it. The expected product of two cell
-# means is the product of the variable means plus the covariance components
-# of the effects the two cells share, as for two scores of one variable in
-# the design of the linked facets with one score in each cell. The analogous
-# mean products of the cell means (Brennan 2001, Sec. 11.1.2) therefore have
-# the expected values of the analogous mean squares of that design, and the
-# covariance components solve them.
+# Covariance components of two variables, the columns of `cell_means`, from the
+# mean products of the cells in which both have scores (Brennan 2001,
+# Sec. 11.1.2).
 .pair_covariance_components <- function(cell_facets, cell_means, effect_names,
                                         effect_labels, linked_columns) {
   variables <- paste(colnames(cell_means), collapse = " and ")
@@ -211,20 +196,17 @@
   return(result)
 }
 
-# With one degree of freedom the matrix S of mean squares and products of an
-# effect has rank one. The covariance of two linear combinations of its
-# elements is then estimated only when both are multiples of the same w'Sw,
-# the mean square of a composite of the variables, whose sampling variance
-# is estimated by 2 (w'Sw)^2 / 3 (Brennan 2001, Eq. 6.1). Other pairs are NA.
-# Row r of `coefficients` holds the coefficients of S[j, k], j <= k.
+# The covariance matrix for an effect with one degree of freedom. It is
+# estimated only for multiples of one w'Sw, by 2 (w'Sw)^2 / 3 (Brennan 2001,
+# Eq. 6.1), and is NA otherwise. Row r of `coefficients` holds the coefficients
+# of S[j, k], j <= k.
 .single_df_covariance <- function(coefficients, j, k, products) {
   n_rows <- nrow(coefficients)
   n_variables <- nrow(products)
   totals <- as.vector(coefficients %*% products[cbind(j, k)])
   has_effect <- rowSums(coefficients != 0) > 0
 
-  # Each combination as tr(AS) with A symmetric. A is a multiple of ww' when
-  # AA = tr(A) A; dividing by the trace leaves ww' / w'w.
+  # tr(AS) with A symmetric, a multiple of ww' when AA = tr(A) A.
   composites <- vector("list", n_rows)
   for (row in which(has_effect)) {
     half <- coefficients[row, ] / ifelse(j == k, 1, 2)
@@ -254,14 +236,9 @@
 }
 
 # Estimated covariance matrix of linear combinations of the mean squares and
-# mean products, with row r of `coefficients` holding the coefficients of
-# one combination. Under normality the matrix S of an effect of the linked
-# facets, with d degrees of freedom, is a Wishart matrix divided by d, and
-# the unbiased estimate of Cov(S_jk, S_lm) is
-# [d (S_jl S_km + S_jm S_kl) - 2 S_jk S_lm] / ((d + 2)(d - 1)),
-# which for one mean square is 2 MS^2 / (d + 2) (Brennan 2001, Eq. 6.1). The
-# matrices of different effects and the mean squares of the other effects
-# are independent.
+# mean products, with row r of `coefficients` holding those of one combination.
+# For an effect with d degrees of freedom, the unbiased estimate of Cov(S_jk,
+# S_lm) is [d (S_jl S_km + S_jm S_kl) - 2 S_jk S_lm] / ((d + 2)(d - 1)).
 .mean_product_covariance <- function(coefficients, statistics) {
   index <- statistics$index
   value <- statistics$value
@@ -303,11 +280,9 @@
   return(result)
 }
 
-# A variance-covariance matrix as printed: variances on the diagonal,
-# covariances below it, and correlations above it. A correlation with a
-# variance of zero is blank, as are the covariances of an effect that has
-# none. `correlation` gives the correlations when they are not those of the
-# covariances shown, as posterior medians are not.
+# A variance-covariance matrix as printed, with correlations above the diagonal:
+# those in `correlation` or, when it is NULL, those of the covariances shown. A
+# correlation with a variance of zero is blank.
 .format_covariance_matrix <- function(covariance, digits, correlation = NULL) {
   if (is.null(correlation)) {
     variances <- diag(covariance)
@@ -347,8 +322,7 @@
     stop(variable_column, " must have at least two levels, the variables.", call. = FALSE)
   }
 
-  # The design of each variable, and the design of the linked facets, whose
-  # effects have covariance components.
+  # The design of each variable, and the design of the linked facets.
   within_facets <- setdiff(names(design$parents), variable)
   within_parents <- lapply(design$parents[within_facets], setdiff, variable)
   within_effects <- names(.design_effects(within_parents))
@@ -362,9 +336,8 @@
   first_in_cell <- match(seq_len(n_linked_cells), linked_cells)
   cell_facets <- observed[first_in_cell, roles$linked, drop = FALSE]
 
-  # Each variable: its sample sizes, its mean score in each cell of the
-  # linked facets, NA in a cell where it has no score, and, for
-  # method = "anova", the ANOVA of its scores.
+  # Each variable: its sample sizes, its cell means (NA without a score), and,
+  # for method = "anova", the ANOVA of its scores.
   sample_sizes <- matrix(
     NA_real_, n_variables, length(within_facets),
     dimnames = list(variable_levels, within_facets)
@@ -443,9 +416,8 @@
     estimates <- fitted_model$estimates
     vcov <- fitted_model$vcov
   } else {
-    # The estimates: the variance components of each variable from all of its
-    # scores, and the covariance components of each pair of variables from the
-    # cells of the linked facets in which both have scores.
+    # Variance components from all scores of a variable, and covariance
+    # components from the cells in which both variables have scores.
     estimates <- numeric(length(keys))
     names(estimates) <- keys
     pair_t_weights <- list()
@@ -476,11 +448,8 @@
       }
     }
 
-    # The covariance matrix of the estimates. For balanced data the statistics
-    # are the mean squares and products of the cell means of each effect of
-    # the linked facets, and the mean squares of the other effects for each
-    # variable. Each estimate is a linear combination of them, with its
-    # coefficients in a row of `statistic_weights`.
+    # For balanced data each estimate is a linear combination of mean squares
+    # and mean products, with its coefficients in a row of `statistic_weights`.
     if (!balanced) {
       vcov <- .multivariate_covariance_unbalanced(
         observed, variable, roles$linked, within_effects, linked_effects, index,
@@ -532,8 +501,7 @@
   }
   standard_errors <- .standard_errors(diag(vcov), element_labels)
 
-  # Variances below zero are set to zero; covariances are kept as estimated
-  # (Brennan 2001, p. 297).
+  # Variances below zero are set to zero (Brennan 2001, p. 297).
   is_variance <- index$j == index$k
   reported <- estimates
   reported[is_variance] <- pmax(reported[is_variance], 0)
@@ -551,9 +519,8 @@
     vc_table <- fitted_model$variance_components
   }
 
-  # For each effect: the components, their standard errors, and, for
-  # method = "anova", the mean squares, with the mean products of the linked
-  # effects off the diagonal.
+  # The matrices of each effect: components, standard errors, and, for method =
+  # "anova", mean squares and mean products.
   component_matrices <- list()
   standard_error_matrices <- list()
   mean_square_matrices <- NULL

@@ -44,16 +44,12 @@
   ))
 }
 
-# The linear model is fitted by glmmTMB when it has 11 or more variance
-# components, or 7 or more with 10,000 or more scores. glmmTMB minimizes the
-# REML criterion with its gradient, and lmer without one, so lmer's number of
-# evaluations of the criterion grows faster with the number of components,
-# and each evaluation takes longer with more scores.
+# Whether the linear model is fitted by glmmTMB, which takes less time than lmer
+# at these sizes.
 .by_tmb_reml <- function(n_components, n_scores) {
   return(n_components >= 11 || (n_components >= 7 && n_scores >= 10000))
 }
 
-# The number of random terms of a model formula.
 .n_random_terms <- function(formula) {
   return(sum(grepl("|", attr(terms(formula), "term.labels"), fixed = TRUE)))
 }
@@ -64,19 +60,9 @@
                           quietly = TRUE))
 }
 
-# nlminb() in the variances, followed by Newton steps, for glmmTMB's REML
-# criterion of the linear model. glmmTMB's parameters are the log SDs, in
-# which the gradient goes to zero with an SD, and a search in them can stop
-# at a small SD before the minimum. The search in the variances has the lower
-# bound `smallest_variance`, which stands for zero. nlminb() stops when the
-# criterion changes little, at a gradient near 1e-4. The terms it leaves at
-# the zero boundary then take an SD of 1e-10, so the other estimates are
-# those of the model without these terms. The Newton steps are in the log SDs
-# of the other terms, all with the Hessian from differences of the gradient
-# at the point they start from; they end when the largest step is below
-# 1e-10, and are kept when they do not raise the criterion. The result holds
-# the largest gradient of the criterion in these log SDs at the estimates,
-# which is near zero at a minimum.
+# Minimize glmmTMB's REML criterion of the linear model by nlminb() in the
+# variances, with the lower bound `smallest_variance`, then by Newton steps in
+# the log SDs of the terms not at that bound.
 .nlminb_variances <- function(par, fn, gr, control, smallest_variance) {
   objective <- function(variance) {
     return(as.numeric(fn(log(variance) / 2)))
@@ -102,8 +88,7 @@
   for (iteration in 1:10) {
     step <- solve(hessian, as.vector(gr(estimate))[free])
     estimate[free] <- estimate[free] - step
-    # Steps from a point far from the minimum can leave the range of the
-    # criterion; they are then given up, as steps that raise it.
+    # Stop at convergence, or when a step leaves the range of the criterion.
     if (!all(is.finite(step)) || max(abs(step)) < 1e-10) {
       break
     }
@@ -129,11 +114,7 @@
 }
 
 # glmmTMB by REML for the linear model, fitted to the scores divided by their
-# SD, so that the search and its stopping rules are the same in every unit of
-# the scores. The fit holds that SD as the attribute `score_sd`. Every SD
-# starts at the square root of 1 over the number of components, which divides
-# the variance of the scores equally among them. The smallest variance of the
-# search is that of an SD of `.smallest_factor`.
+# SD, which the fit holds as the attribute `score_sd`.
 .fit_tmb_reml <- function(formula, model_data, n_random) {
   score_sd <- sd(model_data$score, na.rm = TRUE)
   model_data$score <- model_data$score / score_sd
@@ -154,11 +135,8 @@
   return(fit)
 }
 
-# For the linear model, REML by lmer, or by glmmTMB when .by_tmb_reml() holds
-# for the model and glmmTMB is installed;
-# for ordinal scores, glmmTMB by maximum likelihood; for dichotomous scores,
-# glmmTMB by REML or glmer by maximum likelihood, with `n_quadrature` points
-# of adaptive Gauss-Hermite quadrature (1 is the Laplace approximation).
+# The fit for each family and method. `n_quadrature` is the number of points of
+# adaptive Gauss-Hermite quadrature in glmer; 1 is the Laplace approximation.
 .fit_mixed_model <- function(formula, model_data, family, method, n_quadrature) {
   n_random <- .n_random_terms(formula)
   n_scores <- sum(!is.na(model_data$score))
@@ -199,8 +177,7 @@
   captured_messages <- character()
   captured_warnings <- character()
 
-  # The linear model is fitted by lmer when glmmTMB is missing, which takes
-  # longer; the message appears before the fit starts.
+  # The message appears before the longer fit by lmer starts.
   n_components <- .n_random_terms(formula) + 1
   n_scores <- sum(!is.na(dat_for_lmer$score))
   if (family == "gaussian" && .by_tmb_reml(n_components, n_scores) && !.has_glmmtmb()) {
@@ -261,11 +238,9 @@
   return(invisible(NULL))
 }
 
-# The covariance of the estimates from the observed information: twice the
-# inverse Hessian of a deviance at its minimum. The Hessian is computed from
-# differences of `gradient` by optimHess(), or, when it is NULL, of the
-# deviance by numDeriv::hessian(), whose steps are in proportion to the
-# estimates.
+# The covariance of the estimates: twice the inverse Hessian of a deviance at
+# its minimum, from differences of `gradient` or, when it is NULL, of the
+# deviance.
 .observed_information_vcov <- function(estimate, deviance_function, gradient = NULL) {
   if (is.null(gradient)) {
     hessian <- numDeriv::hessian(deviance_function, estimate)
@@ -289,11 +264,8 @@
   return(solve(hessian))
 }
 
-# Variance components and their covariance from an lmer fit. The covariance is
-# the inverse observed information of the REML deviance on the SD scale, mapped
-# to the variance scale by the delta method. The Hessian is computed in the
-# SDs divided by the SD of the scores, which gives the same standard errors,
-# relative to the estimates, in every unit of the scores.
+# Variance components and their covariance from an lmer fit, by the observed
+# information of the REML deviance in the SDs divided by the SD of the scores.
 .extract_vc_and_se <- function(fit) {
   vc_raw <- as.data.frame(lme4::VarCorr(fit))
   n_re <- nrow(vc_raw) - 1L
@@ -302,11 +274,8 @@
   names(vc) <- c(vc_raw$grp[seq_len(n_re)], "residual")
   sd_est <- c(vc_raw$sdcor[seq_len(n_re)], sigma(fit))
 
-  # The profiled REML deviance function from lmer(devFunOnly = TRUE). Evaluating
-  # it at theta updates the pp and resp objects in its environment, from which
-  # the REML deviance with sigma as a free parameter is rebuilt (as in
-  # lmerTest's devfun_vp()). Building a new deviance function leaves the fit
-  # unchanged.
+  # Evaluating the profiled deviance at theta updates pp and resp, from which
+  # the REML deviance with sigma free is rebuilt, as in lmerTest's devfun_vp().
   profiled_devfun <- lme4::lmer(
     formula(fit),
     data = model.frame(fit),
@@ -320,8 +289,7 @@
   n <- nrow(pp$X)
   p <- ncol(pp$X)
 
-  # Every random term is a scalar intercept, so theta_k = sd_k / sigma, in the
-  # order of the VarCorr rows.
+  # theta_k = sd_k / sigma, in the order of the VarCorr rows.
   reml_sd_devfun <- function(pars) {
     sigma_hat <- pars[length(pars)]
     theta <- pars[seq_len(n_re)] / sigma_hat
@@ -370,8 +338,7 @@
     dimnames(vcov_var) <- list(names(vc), names(vc))
   }
 
-  # At a zero-boundary SD the delta-method Jacobian row is zero, which makes the
-  # propagated SE 0; these SEs are set to NA.
+  # The SE of a component at the zero boundary is NA.
   boundary_tol <- 1e-4
   is_boundary <- c(vc_raw$sdcor[seq_len(n_re)] < boundary_tol * sigma(fit), FALSE)
   names(is_boundary) <- names(vc)
@@ -384,13 +351,10 @@
   return(list(vc = vc, se = se_var, vcov = vcov_var, is_boundary = is_boundary))
 }
 
-# Variance components in squared logits and their covariance from a glmer fit of
-# dichotomous scores. The deviance is a function of the SDs of the random
-# effects and the fixed effects; the covariance of the SDs is their block
-# of the inverse observed information, mapped to the variance scale by the
-# delta method. The logistic residual pi^2 / 3 has no sampling variance.
+# Variance components in squared logits and their covariance from a glmer fit,
+# by the observed information in the SDs and the fixed effects.
 .extract_glmer_vc_and_se <- function(fit) {
-  # Every random term is a scalar intercept, so theta_k is its SD.
+  # theta_k is the SD of random term k.
   sd_est <- lme4::getME(fit, "theta")
   names(sd_est) <- sub(".(Intercept)", "", names(sd_est), fixed = TRUE)
   n_re <- length(sd_est)
@@ -433,7 +397,7 @@
     vcov_var[seq_len(n_re), seq_len(n_re)] <- jacobian %*% sd_vcov %*% jacobian
   }
 
-  # As in the linear model, the SE of a component at the zero boundary is NA.
+  # The SE of a component at the zero boundary is NA.
   boundary_tol <- 1e-4
   is_boundary <- c(sd_est < boundary_tol * sqrt(residual), residual = FALSE)
   vcov_var[is_boundary, ] <- NA_real_
@@ -455,12 +419,9 @@
   return(sqrt(pi^2 / 3))
 }
 
-# The random terms estimated at the zero boundary, from glmmTMB's
-# `parameters`, its `criterion` (the negative log-likelihood), and the
-# `minimum` it reached. glmmTMB estimates the log of each SD, and where the
-# likelihood is highest at an SD of zero it stops at a small SD. A term with
-# an SD below a tenth of the residual SD is at the boundary when the
-# criterion with its SD at zero is no larger than the minimum.
+# The random terms estimated at the zero boundary: those with an SD below a
+# tenth of the residual SD whose `criterion` at an SD of zero is no larger than
+# the `minimum`.
 .tmb_zero_sd <- function(parameters, criterion, minimum, residual_sd) {
   log_sd_index <- which(names(parameters) == "theta")
   at_boundary <- logical(length(log_sd_index))
@@ -473,7 +434,6 @@
   return(at_boundary)
 }
 
-# The random terms of a glmmTMB fit estimated at the zero boundary.
 .tmb_zero_boundary <- function(fit) {
   at_boundary <- .tmb_zero_sd(
     fit$fit$par, fit$obj$fn, fit$fit$objective, .tmb_residual_sd(fit)
@@ -482,14 +442,9 @@
   return(at_boundary)
 }
 
-# Variance components and their covariance from a glmmTMB fit: the log-SD
-# block of the inverse Hessian of its criterion, mapped by the delta method.
-# SDs at the zero boundary are left out of the Hessian, where their cross
-# derivatives with the other parameters are zero. For the linear model the
-# residual SD is one of the estimated SDs, and the estimates of the fit, of
-# the scores divided by their SD, are returned to the scale of the scores. For
-# dichotomous and ordinal scores the components are in squared logits, and
-# the logistic residual pi^2 / 3 has no sampling variance.
+# Variance components and their covariance from a glmmTMB fit, by the inverse
+# Hessian of its criterion in the log SDs and the delta method. Terms at the
+# zero boundary are left out of the Hessian.
 .extract_tmb_vc_and_se <- function(fit) {
   parameters <- fit$fit$par
   is_log_sd <- names(parameters) == "theta"
@@ -543,10 +498,7 @@
     vcov_var[, ] <- 0
     vcov_var[interior, interior] <- hessian_result
     if (!is_gaussian && fit$modelInfo$REML && !any(at_boundary)) {
-      # With REML, the covariance of the SDs and the grand mean, in that
-      # order. The grand mean is at its mode given the SDs, so its sampling
-      # variance is its conditional variance plus the part that follows from
-      # the SDs; vcov() returns it with the log SDs.
+      # With REML, the covariance of the SDs and the grand mean, in that order.
       full_vcov <- vcov(fit, full = TRUE)
       is_log_sd_row <- grepl("^theta_", rownames(full_vcov))
       row_order <- c(which(is_log_sd_row), which(!is_log_sd_row))
@@ -556,10 +508,8 @@
       dimnames(parameter_vcov) <- list(parameter_names, parameter_names)
     } else if (fit$modelInfo$family$family == "ordinal" && !any(at_boundary)) {
       # For ordinal scores, the covariance of the SDs, the fixed effects, and
-      # the thresholds, in that order. glmmTMB estimates psi, with the
-      # probability of a score in category m or lower at an effect of zero as
-      # the share of exp(psi_1), ..., exp(psi_m) in their sum with 1, and
-      # threshold m is the logit of that probability.
+      # the thresholds, in that order. Threshold m is the logit of the share of
+      # exp(psi_1), ..., exp(psi_m) in the sum of all exp(psi) and 1.
       parameter_kind <- names(parameters)
       psi <- parameters[parameter_kind == "psi"]
       category_share <- exp(c(psi, 0)) / sum(exp(c(psi, 0)))
@@ -585,7 +535,7 @@
     }
   }
 
-  # As in the linear model, the SE of a component at the zero boundary is NA.
+  # The SE of a component at the zero boundary is NA.
   is_boundary <- c(at_boundary, residual = FALSE)
   vcov_var[is_boundary, ] <- NA_real_
   vcov_var[, is_boundary] <- NA_real_
@@ -603,8 +553,7 @@
               parameter_vcov = parameter_vcov))
 }
 
-# The families whose components are those of a logistic latent response, with
-# pi^2 / 3 as the residual.
+# The families with a logistic latent response, whose residual is pi^2 / 3.
 .latent_response <- function(family) {
   return(isTRUE(family %in% c("binomial", "ordinal")))
 }

@@ -1,6 +1,5 @@
-# Number of scores in each pair of cells of two facet sets, as a sparse matrix
-# with the cells of the first set as rows: N_xy = C_x' C_y, where C_x marks the
-# x cell of each score.
+# Numbers of scores N_xy in each pair of cells of two facet sets, as a sparse
+# matrix with the cells of x as rows.
 .count_table <- function(x_index, y_index, n_x, n_y) {
   pair <- (as.numeric(x_index) - 1) * n_y + y_index
   pairs <- unique(pair)
@@ -22,9 +21,7 @@
   return(result)
 }
 
-# Inner products <A_a, A_b> of sparse matrices of equal dimensions, as the
-# cross-products of a sparse matrix with one column per A_a and one row per
-# position that holds an entry.
+# Inner products <A_a, A_b> of sparse matrices of equal dimensions.
 .gram_matrix <- function(matrices) {
   n_matrices <- length(matrices)
   positions <- vector("list", n_matrices)
@@ -67,16 +64,10 @@
   return(result)
 }
 
-# tr(P_c Z_k Z_k' P_d Z_l Z_l') for all T terms c, d and effects k, l, with
-# P_c the projection on the c cell means and Z_k the indicator of the k cell of
-# each score. With N_xy the count table, D_x the diagonal of the x cell counts,
-# and R_xk = D_x^{-1/2} N_xk, the trace is tr(R_ck R_dk' R_dl R_cl'), the
-# inner product of R_ck R_dk' and R_cl R_dl', and also of R_cl' R_ck and
-# R_dl' R_dk. For a pair of T terms, the traces over all pairs of components
-# are therefore one Gram matrix of the R_ck R_dk'; for a pair of components,
-# the traces over a set of T terms are one Gram matrix of the R_cl' R_ck. The
-# second form suits T terms with many small cells. The residual has P = I and
-# Z = I, so a trace that contains it is a shorter product of count tables.
+# tr(P_c Z_k Z_k' P_d Z_l Z_l') for all T terms c, d and effects k, l, with P_c
+# the projection on the c cell means and Z_k the indicator of the k cells. Each
+# is an inner product of products of R_xk = D_x^{-1/2} N_xk, with N_xk the count
+# table and D_x the diagonal of the x cell counts.
 .anova_traces <- function(dat, effect_names, facet_sets) {
   n_scores <- nrow(dat)
   n_effects <- length(effect_names)
@@ -96,8 +87,8 @@
   n_cells <- lengths(cell_counts)
   component_cells <- n_cells[components]
 
-  # N_xy for every pair of these T terms and R_xk for every component k, with
-  # the numbers of nonzero entries in each column and each row of N_xk.
+  # N_xy, R_xk, and the numbers of nonzero entries in each column and row of
+  # N_xk.
   tables <- list()
   scaled_tables <- list()
   x_per_k_cell <- list()
@@ -132,9 +123,8 @@
     tables_by_component[[k]] <- do.call(cbind, unname(tables[[k]][components]))
   }
 
-  # Multiplications of nonzero entries in R_ck R_dk' over all components, for
-  # each pair of T terms, and in R_xl' R_xk over all pairs of components, for
-  # each T term.
+  # Multiplications in R_ck R_dk' for each pair of T terms, and in R_xl' R_xk
+  # for each T term.
   t_pair_cost <- matrix(0, nrow = n_partitions, ncol = n_partitions, dimnames = list(partitions, partitions))
   for (k in components) {
     t_pair_cost <- t_pair_cost + crossprod(x_per_k_cell[[k]])
@@ -146,10 +136,8 @@
     component_pair_cost[[x]] <- sum(products[upper.tri(products, diag = TRUE)])
   }
 
-  # T terms whose traces among themselves are computed by pairs of
-  # components: in decreasing order of cells, a T term joins when it saves more
-  # multiplications in the products for pairs of T terms than it adds in those
-  # for pairs of components.
+  # The T terms computed by pairs of components, where this saves
+  # multiplications.
   by_components <- character(0)
   for (x in partitions[order(n_cells, decreasing = TRUE)]) {
     saved <- sum(t_pair_cost[x, c(by_components, x)])
@@ -158,15 +146,14 @@
     }
   }
 
-  # The traces are unchanged when (c, k) and (d, l) are exchanged or when k
-  # and l are exchanged.
+  # Exchanging (c, k) with (d, l), or k with l, leaves a trace unchanged.
   traces <- array(
     NA_real_,
     dim = c(n_effects + 1, n_effects, n_effects + 1, n_effects),
     dimnames = list(t_sets, effect_names, t_sets, effect_names)
   )
-  # Traces for pairs of T terms, with the residual as a component entering as
-  # S_cd = D_c^{-1/2} N_cd D_d^{-1/2}.
+  # By pairs of T terms: <R_ck R_dk', R_cl R_dl'>, with S_cd = D_c^{-1/2} N_cd
+  # D_d^{-1/2} for the residual component.
   for (i in seq_len(n_partitions)) {
     for (j in i:n_partitions) {
       c <- partitions[[i]]
@@ -185,8 +172,8 @@
       traces[d, , c, ] <- gram
     }
   }
-  # Traces for pairs of components, with the residual as a T term entering as
-  # R_res,l' R_res,k = N_lk.
+  # By pairs of components: <R_cl' R_ck, R_dl' R_dk>, with N_lk for the residual
+  # T term.
   x_sets <- c(by_components, residual)
   for (a in seq_len(n_components)) {
     for (b in a:n_components) {
@@ -204,8 +191,7 @@
     }
   }
 
-  # tr(P_c Z_k Z_k' P_d) = <R_ck, S_cd R_dk> and tr(P_c P_d) = ||S_cd||^2 for
-  # c and d both computed by pairs of components.
+  # tr(P_c Z_k Z_k' P_d) = <R_ck, S_cd R_dk> and tr(P_c P_d) = ||S_cd||^2.
   for (i in seq_along(by_components)) {
     for (j in i:length(by_components)) {
       c <- by_components[[i]]
@@ -222,7 +208,7 @@
       traces[d, residual, c, residual] <- sum(s_cd@x^2)
     }
   }
-  # tr(Z_k Z_k' P_d Z_l Z_l') = <R_dl, R_dk N_kl> for the other T terms d.
+  # tr(Z_k Z_k' P_d Z_l Z_l') = <R_dl, R_dk N_kl>.
   for (d in setdiff(partitions, by_components)) {
     for (k in components) {
       values <- .block_inner_products(
@@ -252,17 +238,9 @@
 }
 
 # Unbiased estimate, under normality, of the covariance of the ANOVA estimates
-# for unbalanced data. Each T term is a quadratic form y'P_c y, with P_c the
-# projection on the c cell means, and SS(a) = sum_c L[a, c] T(c). With
-# V = sum_k sigma^2_k Z_k Z_k', where Z_k marks the k cell of each score,
-# Cov(SS(a), SS(b)) = 2 tr(Q_a V Q_b V) under normality for
-# Q_a = sum_c L[a, c] P_c; the mean drops out because each SS is unchanged by
-# a constant added to every score. The covariance of the estimates, W SS with
-# W = K^{-1} diag(1 / df), is therefore sum_kl G[ij, kl] sigma^2_k sigma^2_l.
-# Because E[theta_k theta_l] = sigma^2_k sigma^2_l + Cov(theta_k, theta_l), the
-# products sigma^2_k sigma^2_l are estimated without bias by solving
-# (I + G) p = theta theta', and G p estimates the covariance. For balanced
-# data this is Brennan's (2001) Eq. 6.1, with df + 2.
+# for unbalanced data: G p, where p solves (I + G) p = theta theta' and G holds
+# the coefficients of sigma^2_k sigma^2_l in the covariances. For balanced data
+# it is Brennan's (2001) Eq. 6.1.
 .anova_covariance_unbalanced <- function(dat, effect_names, df, ems_coefficients, vc) {
   n_effects <- length(effect_names)
   facet_sets <- lapply(effect_names, .parse_effect)

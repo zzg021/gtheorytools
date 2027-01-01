@@ -81,9 +81,7 @@ facets enter as in \code{\link[=d_study_general]{d_study_general()}}.
 \itemize{
 \item With every facet crossed with persons and complete data, it uses the
 covariance of the person's scores with the means of the conditions over
-persons. The estimator is Brennan's (1998) Eq. 71 for p x (I:H), applied
-to the components of any such design. For p x i with many persons it is
-Eq. 5.36 in Brennan (2001).
+persons, as in Brennan's (1998) Eq. 71 for p x (I:H).
 \item With every facet nested within persons, relative error is absolute error.
 \item Otherwise, as in (i:p) x o or with missing scores, it is
 \eqn{\hat\sigma^2(\Delta_p) - [\hat\sigma^2(\Delta) -
@@ -95,19 +93,14 @@ conditions of a facet they share, as in p x i with missing scores.
 }
 
 \strong{Estimates below zero.} The components of one person rest on few scores
-and can be below zero. They are kept as computed, and
-\eqn{\hat\sigma^2(\Delta) - \hat\sigma^2(\delta)}{sigma^2(Delta) -
-sigma^2(delta)} is taken from the ANOVA estimates of all persons as
-computed. For balanced data, the means over persons are then the overall
-error variances of the ANOVA estimates as computed. A person whose error
+and can be below zero. They are kept as computed, and a person whose error
 variance is below zero has an \code{NA} SEM. A person needs at least two
 conditions of each facet.
 
 \strong{Fitted SEMs.} The estimates for single persons vary a great deal from
 sample to sample. Brennan (1998, 2001) therefore fits a quadratic in the mean
 score to the error variances. The fitted SEMs are the square roots of its
-values, \code{NA} where the quadratic is below zero. Persons with the same mean
-score have the same fitted SEM.
+values, \code{NA} where the quadratic is below zero.
 
 With \code{method = "bayes"} in the G study, the results have no credible
 intervals: the model has the same error variances for every person.

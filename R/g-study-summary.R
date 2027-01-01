@@ -1,6 +1,5 @@
-# In a balanced design a primary index contributes n - 1 df and a nesting
-# index contributes n. Each component enters the mean squares of its effect
-# and all lower effects once per score in a cell (Brennan, Eq. 3.24).
+# Degrees of freedom and coefficients of the expected mean squares of a balanced
+# design (Brennan Eq. 3.24).
 .balanced_anova <- function(parents, sample_sizes, effects) {
   members <- lapply(effects, .parse_effect)
   names(members) <- effects
@@ -30,12 +29,9 @@
   return(value[effect_names])
 }
 
-# The G study of a balanced design from its mean squares or variance
-# components and its sample sizes. Mean squares and components determine each
-# other through the expected mean squares. With `assumed`, the components are
-# parameter values, and the covariance matrix is that of the estimates of a
-# G study with these sample sizes: the variance of each mean square is
-# 2 EMS^2 / df. Otherwise it is estimated by 2 MS^2 / (df + 2).
+# The G study of a balanced design from its mean squares or variance components.
+# With `assumed`, the components are parameter values, and the variance of a
+# mean square is 2 EMS^2 / df in place of 2 MS^2 / (df + 2).
 .summary_g_study <- function(design, sample_sizes, mean_squares, variance_components,
                              fixed, grand_mean, assumed) {
   design <- .build_g_study_design(design, NULL, "score")
@@ -85,7 +81,6 @@
   )
   anova_table$estimate <- unname(estimates$vc)
 
-  # The effects whose facets are all fixed in the G study are fixed effects.
   fixed_effects <- .effects_within(design$random_effects, fixed_facets)
   fitted_effects <- setdiff(effect_names, fixed_effects)
   components <- list(

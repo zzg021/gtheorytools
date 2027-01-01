@@ -1,17 +1,8 @@
-# Multivariate G and D studies by Markov chain Monte Carlo. The model is that
-# of method = "reml", fitted with brms with each variable as a response. A
-# linked effect has a standard deviation for each variable and a correlation
-# matrix. With every facet linked, the residuals of the variables are
-# correlated; otherwise they are independent.
-
 # The brms model of the scores: its data, its formula, and the grouping factor
-# of each random effect for each variable. The responses are named by the
-# variable facet and the position of the variable among its levels: v1, v2.
-#
-# With every facet linked, the data have a row for each cell and a column for
-# each variable. brms drops the rows with a missing response unless its
-# formula has mi(), which makes the missing scores parameters. Otherwise the
-# data have a row for each score, and subset() selects those of a variable.
+# of each random effect for each variable, with the variables as the responses
+# v1, v2, and so on. With every facet linked, the data have a row for each cell,
+# and mi() keeps those with a missing score. Otherwise they have a row for each
+# score, and subset() selects those of a variable.
 .multivariate_brms_model <- function(observed, variable, within_effects, linked_effects) {
   variable_levels <- levels(observed[[variable]])
   variables <- seq_along(variable_levels)
@@ -48,11 +39,9 @@
     }
   }
 
-  # A linked effect has the same grouping factor for every variable, and its
-  # terms share an identifier, which correlates them. Another effect has a
-  # factor for each variable, with the cells of that variable. The scores of
-  # the other variables, which subset() leaves out, are given one of those
-  # cells, so that they add no level.
+  # The terms of a linked effect share an identifier, which correlates them.
+  # Another effect has a factor for each variable. In it the scores of the other
+  # variables, left out by subset(), take one of its cells and so add no level.
   effect_terms <- vapply(
     random_effects,
     function(effect) paste(.parse_effect(effect), collapse = ":"),
@@ -102,12 +91,9 @@
   ))
 }
 
-# The priors of a multivariate study: for each variable a flat prior for the
-# mean and the univariate prior for each standard deviation, and a uniform
-# prior for each correlation matrix. A user prior for a standard deviation or
-# a mean that names no variable is given to every variable. The group of a
-# prior may be an effect with its facets in any order, such as "i:h" or "h:i",
-# also when the effect is nested within v.
+# The priors of a multivariate study. A user prior for a standard deviation or a
+# mean that names no variable is given to every variable. The group of a prior
+# may be an effect with its facets in any order.
 .multivariate_brms_prior <- function(user_prior, model) {
   result <- brms::set_prior("lkj(1)", class = "cor")
   if (model$residual_linked) {
@@ -127,8 +113,7 @@
     return(result)
   }
 
-  # A prior that names its variable is used for that variable instead of one
-  # for every variable, so the priors for every variable come last here.
+  # Priors for every variable come after those that name their variable.
   effect_facets <- lapply(names(model$effect_terms), .parse_effect)
   is_shared <- user_prior$class %in% c("sd", "sigma", "Intercept") & !nzchar(user_prior$resp)
   expanded_priors <- list()
@@ -159,9 +144,9 @@
   return(.add_user_prior(result, do.call(c, expanded_priors)))
 }
 
-# The priors of a fit, with the variable of each and the flat priors of the
-# means. brms gives the prior of a correlation matrix as that of its Cholesky
-# factor; it is shown here as the user would set it.
+# The priors of a fit, with the variable of each. brms gives the prior of a
+# correlation matrix as that of its Cholesky factor; it is shown as the user
+# would set it.
 .multivariate_prior_table <- function(fit) {
   result <- as.data.frame(brms::prior_summary(fit))
   is_flat_mean <- result$class == "Intercept" & !nzchar(result$prior)
@@ -178,8 +163,7 @@
 }
 
 # Posterior draws of the standard deviations, correlations, and components, a
-# column for each element of `index`. Each correlation has the name of its
-# covariance.
+# column for each element of `index`.
 .multivariate_component_draws <- function(fit, model, index) {
   keys <- rownames(index)
   is_variance <- index$j == index$k
@@ -237,16 +221,10 @@
   return(result)
 }
 
-# Weights of the draws under two other priors, for the sensitivity of the
-# results to the default priors without a second fit: the density of the
-# other prior over that of the default, for each draw. Both ratios are
-# bounded.
-# - lkj_2: LKJ(2) for every correlation matrix, whose density over that of
-#   LKJ(1) is proportional to the product of the determinants.
-# - half_normal: for every standard deviation, the residual included, a
-#   half-normal prior with half the scale of the half Student-t prior.
-# The column of a prior is NA when the user replaced a default it changes, or
-# when the effective number of weighted draws is below 100.
+# Weights of the draws under two other priors, LKJ(2) for the correlation
+# matrices and a half-normal for the standard deviations: the density of the
+# other prior over that of the default. A column is NA when the user replaced a
+# default it changes, or when the effective number of draws is below 100.
 .other_prior_weights <- function(draws, index, score_sd, user_prior) {
   user_classes <- user_prior$class
   n_draws <- nrow(draws$components)
@@ -289,8 +267,7 @@
   return(result)
 }
 
-# The median of each column of a matrix of draws under the weights of another
-# prior.
+# The weighted median of each column of draws.
 .weighted_medians <- function(draws, weights) {
   if (anyNA(weights)) {
     return(rep(NA_real_, ncol(draws)))
@@ -313,8 +290,8 @@
   return(result)
 }
 
-# The correlations of the elements in `index`, a column for each covariance,
-# from draws of the elements, a column for each.
+# The correlations of the elements in `index` from draws of the elements, a
+# column for each covariance.
 .correlation_draws <- function(element_draws, index) {
   pairs <- index[index$j != index$k, ]
   covariances <- element_draws[, rownames(pairs), drop = FALSE]
@@ -332,8 +309,8 @@
   return(as.vector(result))
 }
 
-# A table of the elements in `index` or of their correlations: the effect and
-# variables of each, its posterior summary, and its ANOVA estimate.
+# A table of the elements in `index` or of their correlations, with the ANOVA
+# estimates.
 .posterior_element_table <- function(index, labels, variable_levels, posterior, anova_estimate) {
   result <- data.frame(
     effect = index$effect,
@@ -348,10 +325,8 @@
   return(result)
 }
 
-# The multivariate G study of method = "bayes": the fit, the posterior
-# summaries, and the G study by ANOVA, whose estimates are shown beside the
-# posterior medians. `anova_study` is that G study, or the message of the
-# error that stopped it.
+# The multivariate G study of method = "bayes". `anova_study` is the G study by
+# ANOVA, or the message of the error that stopped it.
 .fit_multivariate_bayes <- function(observed, variable, within_effects, linked_effects, index,
                                     effect_labels, anova_study, bayes_options) {
   variable_levels <- levels(observed[[variable]])
@@ -363,8 +338,7 @@
   )
   draws <- .multivariate_component_draws(fit_result$fit, model, index)
 
-  # An effect with fewer than 3 levels of one variable has no posterior SD for
-  # the elements of that variable.
+  # An effect with fewer than 3 levels of a variable has no posterior SD for it.
   n_levels <- .element_levels(observed, variable, index, linked_effects)
   has_two_levels <- n_levels[.element_key(index$effect, index$j, index$j)] <= 2 |
     n_levels[.element_key(index$effect, index$k, index$k)] <= 2
@@ -415,11 +389,10 @@
   ))
 }
 
-# The results of a multivariate D study from posterior draws. `d_study` is the
-# D study of the posterior medians, whose estimates are replaced by the
-# medians of the quantities computed for each draw. `maps` holds the
-# coefficients of each quantity in the G-study components, and `anova` the
-# D study of the ANOVA estimates, or NULL.
+# The results of a multivariate D study from posterior draws. `d_study` is that
+# of the posterior medians, `maps` holds the coefficients of each quantity in
+# the G-study components, and `anova` is the D study of the ANOVA estimates, or
+# NULL.
 .multivariate_d_study_draws <- function(d_study, g_study_result, maps, anova) {
   draws <- g_study_result$variance_component_draws
   bayes_settings <- g_study_result$bayes_settings
@@ -608,10 +581,9 @@
   return(d_study)
 }
 
-# The printed matrices of an effect or of a quantity: variances on the
-# diagonal, covariances below it, and correlations above it, from tables of
-# the covariances and the correlations. Three matrices give the posterior
-# medians, the credible intervals, and the ANOVA estimates.
+# The printed matrices of an effect or a quantity: the posterior medians, the
+# credible intervals, and the ANOVA estimates, with correlations above the
+# diagonal.
 .print_posterior_matrices <- function(covariances, correlations, variable_levels, level, digits) {
   n_variables <- length(variable_levels)
   as_matrix <- function(shown) {
@@ -646,7 +618,7 @@
   return(invisible(NULL))
 }
 
-# The printed notes on the prior: the medians under the two other priors.
+# The printed medians under the two other priors.
 .print_other_priors <- function(table, columns, digits) {
   priors <- c("lkj_2", "half_normal")
   is_shown <- !vapply(table[priors], function(values) all(is.na(values)), logical(1))
@@ -677,8 +649,7 @@
   return(invisible(NULL))
 }
 
-# The printed G study after its design: the model, the priors, the matrices of
-# each effect, and the notes.
+# The printed G study after its design.
 .print_multivariate_bayes <- function(x, digits) {
   cat("\nModel formulas (brms):\n")
   for (k in seq_along(x$formula$forms)) {
@@ -719,7 +690,7 @@
   return(invisible(NULL))
 }
 
-# The notes of a printed D study: G and Phi and the correlations of universe
+# The printed notes of a D study: G, Phi, and the correlations of universe
 # scores under the two other priors.
 .print_multivariate_draw_notes <- function(x, digits) {
   is_tau <- x$correlation_results$quantity == "tau"

@@ -36,13 +36,13 @@ facets (see Details).}
 the universe of admissible observations. \code{fully_crossed} allows either
 facet and \code{partially_nested} only \code{f1}. Requires complete, balanced data.}
 
-\item{method}{\code{"reml"} (default) or \code{"anova"} for estimates from the expected
-mean squares (see ANOVA estimates).}
+\item{method}{\code{"reml"} (default), \code{"anova"} for estimates from the expected
+mean squares, or \code{"bayes"} for Bayesian estimates (see Estimation
+methods).}
 
 \item{bayes_options}{For \code{method = "bayes"}, an optional named list of
 arguments of \code{\link[brms:brm]{brms::brm()}}, such as \code{list(iter = 8000, seed = 1)}, and of
-\code{level}, the level of the credible intervals, .95 by default (see
-Bayesian estimates).}
+\code{level}, the level of the credible intervals, .95 by default.}
 
 \item{jackknife}{Whether to delete the persons one at a time for jackknife
 standard errors (see Jackknife standard errors). Requires balanced data.}
@@ -59,43 +59,24 @@ intervals.}
 \item{\code{variance_component}, \code{variance_component_se},
 \code{variance_component_vcov}}{The fitted variance components,
 their standard errors, and the covariance matrix used by \code{\link[=d_study]{d_study()}}.}
-\item{\code{method}}{The estimation method.}
-\item{\code{anova_table}}{With \code{method = "anova"}, a data frame of
-degrees of freedom, T terms (Brennan, 2001, Eq. 7.1), sums of squares,
-mean squares, and the random effects estimates before those below zero
-are set to zero.}
-\item{\code{ems_coefficients}}{With \code{method = "anova"}, the matrix whose
-row alpha and column beta give the coefficient of sigma^2(beta) in the
-expected mean square of alpha.}
-\item{\code{variance_component_draws}}{With \code{method = "bayes"}, the
-matrix of posterior draws of the fitted components, one column per
-effect.}
-\item{\code{jackknife}}{With \code{jackknife = TRUE}, a list with the deleted
-\code{facet}, the components with each person deleted
-(\code{estimates}, a row for each person), and the part of their
-covariance matrix from the sampling of the other facets
-(\code{facet_vcov}).}
-\item{\code{bayes_settings}}{With \code{method = "bayes"}, the priors, the
-level of the credible intervals, the effects with fewer than 5 levels
-(\code{few_levels}), and whether each effect has
-fewer than 3 levels (\code{has_two_levels}).}
-\item{\code{fit}}{The fitted \code{lmer} or \code{brms} model.}
-\item{\code{fit_diagnostics}}{Singularity and convergence information,
-with messages and warnings from \code{lmer}. With \code{method = "bayes"}, the
-number of draws, the largest R-hat and smallest effective sample size
-of the standard deviations, the number of divergent transitions, and
-the warnings of brms.}
+\item{\code{anova_table}, \code{ems_coefficients}}{With
+\code{method = "anova"}, a data frame of degrees of freedom, T terms (Brennan,
+2001, Eq. 7.1), sums of squares, mean squares, and the estimates before
+those below zero are set to zero; and the matrix of the coefficients of
+the components (columns) in the expected mean squares (rows).}
+\item{\code{variance_component_draws}, \code{bayes_settings}}{With
+\code{method = "bayes"}, the matrix of posterior draws of the fitted
+components, one column per effect, and the priors and level of the
+credible intervals.}
+\item{\code{fit}, \code{fit_diagnostics}}{The fitted \code{lmer} or \code{brms}
+model, and its convergence information with messages and warnings.}
 \item{Design information}{\code{g_design}, \code{design_label},
 \code{formula}, \code{n_facets}, \code{facet_columns},
-\code{fixed_facet}, and \code{sample_sizes}, which is \code{NA} for a
-nested facet with unequal numbers of conditions.}
-\item{\code{observed_design}}{The P, F1, and F2 columns of the observed
-scores.}
-\item{\code{balanced}}{Whether every cell holds one score and each nested
-facet has the same number of conditions in every level of its parent.}
-\item{\code{general}}{The same G study as an object of class
-\code{g_study_general}, with p, a, and b for P, F1, and F2, from which
-\code{\link[=d_study]{d_study()}} computes.}
+\code{fixed_facet}, \code{balanced}, and \code{sample_sizes}, which is
+\code{NA} for a nested facet with unequal numbers of conditions.}
+\item{Used by other functions}{\code{method}, \code{jackknife},
+\code{observed_design}, and \code{general}, the same G study as an
+object of class \code{g_study_general}.}
 }
 Elements for the other methods are \code{NULL}.
 }
@@ -124,81 +105,34 @@ A facet declared with \code{fixed} keeps its observed conditions in every
 D study. To fix a facet only in the D study, leave it random here and
 set its sample size equal to its universe size in \code{\link[=d_study]{d_study()}}.
 }
-\section{ANOVA estimates}{
+\section{Estimation methods}{
 
-With \code{method = "anova"}, the variance components solve the expected mean
-square equations of the random effects model (Brennan, 2001, Eqs. 3.24 and
-3.25). For unbalanced data, with missing scores or unequal numbers of
-nested conditions, the sums of squares and expected mean squares are the
-analogous ones of Henderson's Method 1 (Sec. 7.1.1), as in urGENOVA.
-Estimates below zero are set to zero, leaving the other estimates unchanged
-(Sec. 3.4.6); with \code{fixed}, Eq. 3.34 is applied before that step. The
-sampling variances and covariances of the estimates are estimated without
-bias under normality, which for balanced data is Brennan's Eq. 6.1, with
-df + 2, as in GENOVA. A component whose estimated sampling variance is
-below zero has an \code{NA} standard error. For balanced data with every
-estimate above zero, REML gives the same estimates, with standard errors
-larger by a factor of up to sqrt((df + 2) / df).
+For balanced data with every estimate above zero, \code{method = "reml"} and
+\code{method = "anova"} give the same estimates, and the standard errors of REML
+are somewhat larger. The standard errors of ANOVA are then those of GENOVA
+(Brennan, 2001, Eq. 6.1). For unbalanced data, \code{method = "anova"} uses the
+analogous ANOVA (Sec. 7.1.1), as in urGENOVA. ANOVA estimates below zero are
+set to zero.
+
+\code{method = "bayes"} needs the brms package and a C++ toolchain. Estimates
+are posterior medians with credible intervals, and a D study is computed
+for each posterior draw. A component that uses an effect with fewer than 3
+levels has an \code{NA} standard error. \code{\link[=g_study_general]{g_study_general()}} describes the
+default priors, how to replace them, and the diagnostics. In
+\code{\link[brms:set_prior]{brms::set_prior()}}, the \code{group} of an effect is its term in the printed
+model formula, written with \code{P}, \code{F1}, and \code{F2}.
 }
 
 \section{Jackknife standard errors}{
 
-The standard errors of \code{method = "reml"} and \code{method = "anova"} assume
-normal effects. They are too small for scores that are far from normal,
-such as accuracy scored 0 or 1 when most responses are correct. With
-\code{jackknife = "p"}, each person is deleted in turn and the variance
-components, G, Phi, and the differences in G and Phi between D studies are
-estimated again. With n persons, the variance of an estimate over persons
-is \eqn{(n - 1)^2 / n} times the variance of these n estimates (Brennan,
-2001, Sec. 6.1.2). The normal-theory variances of the mean squares of the
-effects without persons add the sampling of the other facets. The
-estimates are those of \code{method}.
-
-The data must be balanced, and the deleted facet must be random and not
-nested within another. With \code{method = "reml"}, every component must be
-above zero; \code{method = "anova"} also gives the standard errors when a
-component is estimated at zero.
-}
-
-\section{Bayesian estimates}{
-
-With \code{method = "bayes"}, \code{\link[brms:brm]{brms::brm()}} (Bürkner, 2017) fits the model of
-\code{method = "reml"} to continuous scores by Markov chain Monte Carlo. It
-needs the brms package and a C++ toolchain. The default is 4 chains of 4000
-iterations, half of them warmup, with
-\code{control = list(adapt_delta = 0.99, max_treedepth = 12)}; \code{bayes_options}
-changes these settings.
-
-Each standard deviation, the residual included, has a half Student-t prior
-with 3 degrees of freedom and scale equal to the standard deviation of the
-scores. The grand mean has the default prior of brms, and the effects of
-facets in \code{fixed} have flat priors. The \code{prior} in \code{bayes_options}, made
-with \code{\link[brms:set_prior]{brms::set_prior()}}, replaces the default for all random effects
-(\code{class = "sd"}) or the residual (\code{class = "sigma"}), or sets the prior of
-one random effect, whose \code{group} is its term in the printed model formula:
-\code{brms::set_prior("normal(0, 1)", class = "sd", group = "p")}. In
-\code{\link[=g_study]{g_study()}} the terms are written with \code{P}, \code{F1}, and \code{F2}.
-
-Estimates are posterior medians, standard errors are posterior standard
-deviations, and the columns \code{lower} and \code{upper} bound equal-tailed credible
-intervals. With \code{fixed}, Eq. 3.34 is applied to each draw. D studies are
-computed for each draw, which gives the credible intervals of G and Phi,
-and \code{\link[=find_d_designs]{find_d_designs()}} can select D studies by the posterior probability
-of meeting a target. The variance of an effect with few levels has a wide
-interval and depends on its prior; the printed result names the effects
-with fewer than 5 levels. A component that uses an effect with fewer than 3
-levels has an \code{NA} standard error: its posterior standard deviation is
-infinite, or cannot be estimated reliably from draws. With 3 to about 7
-levels the standard error varies from run to run, and the interval is a
-better summary.
-
-The printed result gives the largest R-hat, the smallest effective sample
-size, and the number of divergent transitions, with the warnings of brms.
-An R-hat above 1.01 or an effective sample size below 400 calls for more
-iterations, and divergent transitions for a larger \code{adapt_delta}, such as
-\code{bayes_options = list(control = list(adapt_delta = 0.999))}.
-
-For a multivariate study, see also Bayesian multivariate estimates.
+The standard errors of REML and ANOVA assume normal effects. They are too
+small for scores that are far from normal, such as accuracy scored 0 or 1
+when most responses are correct. \code{jackknife = TRUE} estimates them by
+deleting each person in turn (Brennan, 2001, Sec. 6.1.2) and adds the
+sampling of the other facets, assuming normal effects. The estimates stay
+those of \code{method}. With \code{method = "reml"}, every component must be above
+zero; \code{method = "anova"} also gives the standard errors when a component is
+estimated at zero.
 }
 
 \examples{
@@ -227,13 +161,6 @@ g_study(
   method = "anova"
 )
 
-# p x (i:h) with 2, 4, and 2 items in the levels of h (Table 7.5), and
-# the analogous ANOVA estimates (Sec. 7.1.3).
-g_study(
-  brennan_p_x_i_in_h_unbalanced, p = "p", f1 = "h", f2 = "i",
-  design = "partially_nested", method = "anova"
-)
-
 # Bayesian estimates for p x (r:t) (Table 3.4).
 \dontrun{
 g_study(
@@ -245,10 +172,6 @@ g_study(
 }
 \references{
 Brennan, R. L. (2001). \emph{Generalizability theory}. Springer.
-
-Bürkner, P.-C. (2017). brms: An R package for Bayesian multilevel models
-using Stan. \emph{Journal of Statistical Software}, \emph{80}(1), 1--28.
-\doi{10.18637/jss.v080.i01}
 }
 \seealso{
 \code{\link[=d_study]{d_study()}}; \code{\link[=g_study_general]{g_study_general()}} for designs written as design

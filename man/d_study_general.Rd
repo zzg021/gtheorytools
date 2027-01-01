@@ -59,104 +59,85 @@ standard errors for \code{tau}, \code{delta}, \code{Delta}, \code{G}, and \code{
 G study with \code{method = "bayes"}, this table and the tables of
 components give posterior medians, posterior standard deviations, and
 the bounds of the credible intervals, \code{lower} and \code{upper}.}
-\item{\code{coefficient_jackknife}}{From a G study with \code{jackknife}, G and
-Phi with each level of its facet deleted.}
-\item{\code{coefficient_draws}, \code{level}}{From a G study with
-\code{method = "bayes"}, the matrix of posterior draws of \code{tau}, \code{delta},
-\code{Delta}, \code{G}, and \code{Phi}, and of \code{EAP} where it is defined, and the level
-of the credible intervals.}
 \item{\code{precision_results}}{A data frame with estimates and standard
 errors of the error SDs \code{sigma(delta)} and \code{sigma(Delta)}, the
 signal-noise ratios \code{S/N(delta)} and \code{S/N(Delta)}, and the
 error-tolerance ratios \code{E/T(delta)} and \code{E/T(Delta)}.}
-\item{\code{equal_error_results}}{With \code{d_sizes}, a data frame with a
-row for each facet with an infinite universe and for \code{delta} and
-\code{Delta} (\code{quantity}): the n' of that facet at which the error variance
-that decreases with it equals the rest (\code{estimate}), with its standard
-error; \code{NULL} when no error variance has both parts.}
+\item{\code{equal_error_results}}{With \code{d_sizes}, a data frame with the
+size of equal error (\code{estimate}) and its standard error, a row for each
+facet with an infinite universe and for \code{delta} and \code{Delta}
+(\code{quantity}); \code{NULL} when no error variance has both parts.}
 \item{\code{cut_score_results}, \code{grand_mean},
 \code{grand_mean_variance}}{With \code{cut_score}, a data frame with a row
 for each cut score: the estimate of \eqn{(\mu - \lambda)^2}
 (\code{squared_difference}), \code{error_tolerance} for \eqn{E/T(\lambda)},
 \code{Phi_lambda}, and their \code{se_} columns; the grand mean of the G-study
 scores; and its error variance.}
-\item{\code{single_obs_results}}{A data frame of single-observation
-variance components and standard errors.}
-\item{\code{d_mean_results}}{A data frame of mean-score variance
-components and standard errors, with \code{divisor} and \code{delta_weight} for
-the G-study pattern of unbalanced data.}
+\item{\code{single_obs_results}, \code{d_mean_results}}{Data frames of
+single-observation and mean-score variance components and standard
+errors, the second with \code{divisor} and \code{delta_weight} for the G-study
+pattern of unbalanced data.}
 \item{\code{error_sources}}{A data frame with the part of each mean-score
 component in \code{delta} and in \code{Delta}, without the component of the object
 of measurement.}
-\item{\code{d_variance_component}}{Variance components after recoding
-to the D-study design.}
-\item{\code{single_obs}, \code{d_mean}}{The single-observation and
-mean-score component estimates as one-row matrices.}
-\item{\code{d_variance_component_vcov}, \code{single_obs_vcov},
-\code{d_mean_vcov}}{Covariance matrices for the corresponding component
-estimates, with \code{NA} for the components that use a G-study component
-without a standard error.}
-\item{\code{coefficient_gradients}, \code{error_gradients}}{Matrices
-with the derivatives of G and Phi, and of \code{delta} and \code{Delta}, with
-respect to the single-observation components.}
-\item{Design information}{\code{g_design}, \code{d_design},
-\code{object_of_measurement}, \code{component_mapping},
-\code{universe_sizes}, \code{d_sizes}, \code{facet_status}, and
-\code{facet_labels}. \code{d_sizes} is \code{NULL} for the G-study pattern of
-unbalanced data.}
+\item{\code{coefficient_draws}, \code{level}}{From a G study with
+\code{method = "bayes"}, the matrix of posterior draws of \code{tau}, \code{delta},
+\code{Delta}, \code{G}, and \code{Phi}, and of \code{EAP} where it is defined, and the level
+of the credible intervals.}
 \item{\code{se_available}}{Whether every G-study component has a
 standard error. Where one has none, such as a component estimated at
 zero, the standard errors of the quantities that use it are \code{NA}.}
-\item{\code{family}}{The family of the G study.}
-\item{\code{scores}, \code{observed_design}, \code{g_parents},
-\code{d_parents}}{The observed scores and their facet columns, and the
-facets each facet is nested within in the G study and in the D study,
-for \code{\link[=conditional_sem]{conditional_sem()}}.}
+\item{Design information}{\code{family}, \code{g_design},
+\code{d_design}, \code{object_of_measurement},
+\code{component_mapping}, \code{universe_sizes}, \code{d_sizes},
+\code{facet_status}, and \code{facet_labels}. \code{d_sizes} is \code{NULL} for
+the G-study pattern of unbalanced data.}
+\item{Used by other functions}{The components of the tables as vectors
+or one-row matrices with their covariance matrices,
+\code{d_variance_component}, \code{single_obs}, \code{d_mean},
+\code{d_variance_component_vcov}, \code{single_obs_vcov}, and
+\code{d_mean_vcov}; \code{coefficient_gradients} and
+\code{error_gradients}, the derivatives of G, Phi, \code{delta}, and \code{Delta}
+for the delta method; \code{coefficient_jackknife}, G and Phi with each
+level of the jackknife facet deleted; and \code{scores},
+\code{observed_design}, \code{g_parents}, and \code{d_parents}.}
 }
 
 For a G study with variables, an object of class \code{d_study_multivariate},
 a list with the following elements:
 \describe{
+\item{\code{composite_results}, \code{variable_results}}{Data frames with
+\code{tau}, \code{delta}, \code{Delta}, \code{G}, and \code{Phi} for the composite and for each
+variable, with standard errors. From a G study with
+\code{method = "bayes"}, they have the bounds of the credible intervals,
+\code{lower} and \code{upper}, the ANOVA estimates, \code{anova_estimate}, and the
+medians under other priors, \code{lkj_2} and \code{half_normal}.}
 \item{\code{tau}, \code{delta}, \code{Delta}}{The matrices of
 universe-score, relative-error, and absolute-error variances and
 covariances over the variables, with standard errors in
 \code{tau_se}, \code{delta_se}, and \code{Delta_se}.}
-\item{\code{variable_results}}{A data frame with \code{tau}, \code{delta},
-\code{Delta}, \code{G}, and \code{Phi} for each variable, with standard errors.}
-\item{\code{composite_results}}{A data frame with the same quantities
-for the composite, with standard errors. From a G study with
-\code{method = "bayes"}, this table and \code{variable_results} have the bounds of
-the credible intervals, \code{lower} and \code{upper}, the ANOVA estimates,
-\code{anova_estimate}, and the medians under other priors, \code{lkj_2} and
-\code{half_normal}.}
-\item{\code{coefficient_gradients}, \code{error_gradients}}{Matrices
-with the derivatives of G and Phi, and of \code{delta} and \code{Delta}, of the
-composite with respect to the variances and covariances estimated in
-the G study.}
-\item{\code{equal_error_results}}{The sizes of equal error of the
-composite, as for a G study without variables.}
-\item{\code{composite_components}}{A data frame with the composite of
-each effect and its standard error.}
-\item{\code{error_sources}}{A data frame with the part of each of these
-composites in \code{delta} and in \code{Delta}, without the object of
-measurement.}
+\item{\code{covariance_results}, \code{correlation_results}}{From a G
+study with \code{method = "bayes"}, data frames with the elements of these
+matrices and their correlations, with the columns of
+\code{composite_results}.}
 \item{\code{effective_weights}}{A data frame with the weight of each
 variable and its share of the composite \code{tau}, \code{delta}, and \code{Delta},
 with the bounds of the credible intervals from a G study with
 \code{method = "bayes"}.}
-\item{\code{d_mean_matrices}, \code{d_mean_se_matrices}}{For each
-D-study effect, the matrix of mean-score components over the variables
-and the matrix of their standard errors.}
+\item{\code{composite_components}, \code{error_sources}}{Data frames with
+the composite of each effect and its standard error, and with the part
+of each in \code{delta} and in \code{Delta}.}
+\item{\code{equal_error_results}}{The sizes of equal error of the
+composite, as for a G study without variables.}
+\item{\code{d_mean_matrices}, \code{d_mean_se_matrices},
+\code{d_mean_correlation_matrices}}{For each D-study effect, the matrix
+of mean-score components over the variables, the matrix of their standard
+errors, and, from a G study with \code{method = "bayes"}, the matrix of their
+median correlations.}
 \item{\code{divisors}, \code{delta_shares}}{With the G-study pattern
 of unbalanced data, for each effect the matrix of divisors of the
 G-study components and the matrix of the shares of the mean-score
 components in relative error.}
-\item{\code{covariance_results}, \code{correlation_results}}{From a G
-study with \code{method = "bayes"}, data frames with the elements of \code{tau},
-\code{delta}, and \code{Delta} and their correlations, with the columns of
-\code{composite_results}.}
-\item{\code{d_mean_correlation_matrices}}{From a G study with
-\code{method = "bayes"}, the median correlations of each D-study effect.}
 \item{\code{coefficient_draws}, \code{variable_coefficient_draws},
 \code{level}, \code{anova_message}}{From a G study with
 \code{method = "bayes"}, the posterior draws of \code{tau}, \code{delta}, \code{Delta}, \code{G},
@@ -168,6 +149,8 @@ reason.}
 \code{variable_levels}, \code{component_mapping}, \code{weights},
 and \code{universe_sizes} and \code{d_sizes}, matrices with a row for
 each variable; \code{d_sizes} is \code{NULL} for the G-study pattern.}
+\item{Used by other functions}{\code{coefficient_gradients} and
+\code{error_gradients}, the derivatives for the delta method.}
 }
 }
 \description{
@@ -217,30 +200,25 @@ ratio are
 \deqn{\Phi(\lambda) = \frac{T}{T + \Delta}, \qquad
 E/T(\lambda) = \sqrt{\Delta / T}.}{
 Phi(lambda) = T / (T + Delta), E/T(lambda) = sqrt(Delta / T).}
-Following Brennan (2001, Eqs. 2.53 to 2.55), the estimate of
-\eqn{(\mu - \lambda)^2} is
-\eqn{(\bar X - \lambda)^2 - \hat\sigma^2(\bar X)}{(X-bar - lambda)^2 - Var(X-bar)}.
-The package uses the sample sizes of the G study because that study
-supplies the grand mean. Its sampling variance also enters the SEs.
-For unbalanced scores all universe sizes must be infinite.
-The corrected squared distance can be negative. If the resulting
-estimate of \eqn{T} is negative, both indices are \code{NA} with a warning.
+The estimate of \eqn{(\mu - \lambda)^2} is
+\eqn{(\bar X - \lambda)^2 - \hat\sigma^2(\bar X)}{(X-bar - lambda)^2 - Var(X-bar)},
+with the grand mean of the G study (Brennan, 2001, Eqs. 2.53 to 2.55). For
+unbalanced scores all universe sizes must be infinite. When the estimate of
+\eqn{T} is negative, both indices are \code{NA} with a warning.
 }
 
 \section{Limits and sizes of equal error}{
 
-For a facet with an infinite universe, hold other sizes and composite
-weights fixed. Each error variance has the form \eqn{A + B/n'}, where
-\eqn{B/n'} comes from effects containing this facet. Use \verb{n' = Inf} to
-obtain the limiting error variance \eqn{A} and the corresponding
-coefficients and SEs. The facet remains random.
+With \verb{n' = Inf} for a facet with an infinite universe, the D study gives the
+limits of the error variances, coefficients, and SEs as its number of
+conditions grows, with the other sizes and the composite weights fixed. The
+facet remains random.
 
-When both parts are positive they are equal at \eqn{n' = B/A}, where
-the error variance is twice its limit. This size need not be an integer.
-A near-zero estimate of A makes the ratio unstable. An error with no
-component outside the facet has no row in \code{equal_error_results}.
-For a composite, the size must be common to all variables. If an error
-variance reaches zero, its correlations and effective weights are undefined.
+An error variance falls toward its limit \eqn{A} as \eqn{A + B/n'}.
+\code{equal_error_results} gives the size \eqn{n' = B/A} at which the two parts
+are equal and the error variance is twice its limit. It need not be an
+integer, and is unstable when \eqn{A} is near zero. For a composite, the size
+is common to all variables.
 }
 
 \section{Unbalanced data}{
@@ -249,59 +227,40 @@ For unbalanced data, with every universe size \code{Inf} and \code{d_design} the
 G-study design, \code{d_sizes = NULL} gives the D study with the G-study
 pattern: the same numbers of conditions and the same missing scores, as
 when a new form keeps a test's unequal numbers of items per passage
-(Brennan, 2001, Sec. 7.2). The mean score of each level of the object of
-measurement, such as a person, weights each cell of an effect by its share
-of that level's scores, and each mean-score component is the variance
-component divided by the \code{divisor} column: the reciprocal of the mean, over
-the levels, of the sum of the squared weights. With persons as the object
-of measurement, the divisor is the harmonic mean of the numbers of items
-per person in i:p and in p x i with missing scores, and \eqn{n_{i+}} or
-\eqn{n_{i+}^2 / \sum_h n_{i:h}^2} in p x (i:h) (Eqs. 7.18, 7.27-7.29, and
-7.41). \code{delta_weight} gives the share of each component in relative error,
-for which \eqn{\sigma^2(\tau) + \sigma^2(\delta)} is the expected variance
-of the mean scores. Effects without the object of measurement enter
-relative error when the levels have different patterns, as with missing
-scores (Eq. 7.45).
+(Brennan, 2001, Sec. 7.2). Each mean-score component is the variance
+component divided by the \code{divisor} column. In p x i with missing scores, for
+example, the divisor is the harmonic mean of the numbers of items per person.
+\code{delta_weight} gives the share of each component in relative error. With
+missing scores, the persons have different conditions, and the effects
+without persons also enter relative error (Eq. 7.45).
 }
 
 \section{Multivariate D studies}{
 
-For a G study with variables, each element of the matrices of
-universe-score, relative-error, and absolute-error components over the
-variables (Brennan, 2001, Sec. 10.1) is computed as in a univariate D
-study: a variance with the sizes of its variable, and a covariance with
-the sizes of the linked facets. A facet nested within the variables in the
-D study may have a size for each variable, named by the levels of the
-variable facet, as in \code{d_sizes = list(i = c("1" = 3, "2" = 4, "3" = 3))};
-\code{universe_sizes} takes the same form. In a more nested \code{d_design}, a
-facet may become nested within the variables, as in \code{"p x (i:v)"} from
-\code{"p x i x v"}, and the covariance components of its effects drop out.
-
-\code{d_sizes = NULL} repeats the G study. For unbalanced data it repeats the
-pattern of scores, with every universe size \code{Inf} and \code{d_design} the
-G-study design (Brennan, 2001, Sec. 11.2). Each variable then has the D
-study of its scores (see Unbalanced data). Covariances use the pattern
-over the levels of the object of measurement with scores on both
-variables, as in Brennan's Eq. 11.47.
+For a G study with variables, \code{tau}, \code{delta}, and \code{Delta} are matrices over
+the variables (Brennan, 2001, Sec. 10.1), with each element computed as in a
+univariate D study. A facet nested within the variables in the D study may
+have a size for each variable, named by the levels of the variable facet, as
+in \code{d_sizes = list(i = c("1" = 3, "2" = 4, "3" = 3))}; \code{universe_sizes}
+takes the same form. In a more nested \code{d_design}, a facet may become nested
+within the variables, as in \code{"p x (i:v)"} from \code{"p x i x v"}, and its
+effects then have no covariance components. \code{d_sizes = NULL} repeats the
+G study, as under Unbalanced data (Sec. 11.2).
 
 The composite of the variables with weights w has universe-score variance
 \eqn{w' \Sigma_\tau w}{w' Sigma_tau w}, and its error variances and
 coefficients are formed in the same way (Eqs. 10.25 to 10.33). By default
-the weights are proportional to the number of conditions of each
-variable, the product of n' over the facets nested within the variables
-or, with the G-study pattern, the number of their distinct conditions in
-the data, and so are equal when every facet is linked. Any weights may
-be given, such as \code{c(1, -1)} for a difference score. Supply explicit
-\code{weights} when a facet nested within the variables has size \code{Inf}.
-The composite of each effect uses the original estimates. A negative
-composite variance is then set to zero.
+the weights are proportional to the number of conditions of each variable,
+and so are equal when every facet is linked. Any weights may be given, such
+as \code{c(1, -1)} for a difference score, and a facet nested within the variables
+with size \code{Inf} needs them. A negative composite variance is set to zero.
 The effective weight of a variable is its share of the composite variance
-(Eq. 10.34).
+(Eq. 10.34), undefined for an error variance of zero.
 
-From a G study with \code{method = "bayes"}, every quantity is computed for each
-posterior draw and summarized by its median, with the D study of the ANOVA
-estimates beside it and its medians under two other priors (see Bayesian
-multivariate estimates in \code{\link[=g_study_general]{g_study_general()}}).
+From a G study with \code{method = "bayes"}, every quantity is the median over
+the posterior draws, beside the D study of the ANOVA estimates and the
+medians under two other priors (see Bayesian multivariate estimates in
+\code{\link[=g_study_general]{g_study_general()}}).
 }
 
 \section{Dichotomous and ordinal scores}{
@@ -319,19 +278,13 @@ the object's effect given its total score,
   Var(E[theta | T]) / sigma^2(p),}
 the squared correlation of the effect with its posterior mean. With items
 fixed in the G study, it is for those items; with random items, it is
-averaged over forms of n' items with known effects. In \code{i:p} fitted in
-the G study, the scores share one distribution given the person effect.
-With the G-study pattern, it is also averaged over the numbers of scores
-per person.
-For ordinal scores, the total is the sum of the category numbers, and
-\code{EAP} is the reliability of the estimate read from a table of total
-scores.
+averaged over forms of n' items with known effects. For ordinal scores, the
+total is the sum of the category numbers.
 
-From a G study with \code{method = "bayes"}, \code{EAP} is computed at the parameters
-of each posterior draw. With random items, each draw averages 20 forms. For
-ordinal scores, \code{EAP} uses 1000 evenly spaced draws, and the others are \code{NA}
-in \code{coefficient_draws}. With 20 items in four categories this takes about
-half a minute for each D study.
+From a G study with \code{method = "bayes"}, \code{EAP} is computed for each posterior
+draw. For ordinal scores it uses 1000 evenly spaced draws, which takes about
+half a minute with 20 items in four categories, and is \code{NA} for the others
+in \code{coefficient_draws}.
 }
 
 \examples{
@@ -356,25 +309,23 @@ d_study_general(
   g_missing, object_of_measurement = "p", universe_sizes = c(i = Inf)
 )
 
-# p x i x o with 4 items and 2 occasions (Table 4.4).
+# p x i x o with 4 items and 2 occasions (Table 4.4), and with different
+# items on each occasion, p x (i:o) (Table 4.5).
 g_pio <- g_study_general(brennan_p_x_i_x_o, design = "p x i x o")
 d_study_general(
   g_pio, object_of_measurement = "p",
   universe_sizes = c(i = Inf, o = Inf), d_sizes = c(i = 4, o = 2)
+)
+d_study_general(
+  g_pio, object_of_measurement = "p",
+  universe_sizes = c(i = Inf, o = Inf), d_sizes = c(i = 4, o = 2),
+  d_design = "p x (i:o)"
 )
 
 # Limits as the number of items grows, with two occasions.
 d_study_general(
   g_pio, object_of_measurement = "p",
   universe_sizes = c(i = Inf, o = Inf), d_sizes = c(i = Inf, o = 2)
-)
-
-# The same sample sizes with different items on each occasion, p x (i:o)
-# (Table 4.5).
-d_study_general(
-  g_pio, object_of_measurement = "p",
-  universe_sizes = c(i = Inf, o = Inf), d_sizes = c(i = 4, o = 2),
-  d_design = "p x (i:o)"
 )
 
 # p x (r:t) with the 3 tasks fixed and 4 raters per task (Table 4.8).
@@ -402,16 +353,6 @@ g_h <- g_study_general(
 d_study_general(
   g_h, object_of_measurement = "p", universe_sizes = c(i = Inf),
   d_sizes = list(i = c("1" = 3, "2" = 4, "3" = 3))
-)
-
-# Two variables with unequal numbers of items in three passages (Table
-# 11.4): the D study with the G-study pattern of scores.
-g_hv <- g_study_general(
-  brennan_p_x_i_in_h_x_v_unbalanced, design = "p x (i:(h x v))",
-  method = "anova", variables = "v"
-)
-d_study_general(
-  g_hv, object_of_measurement = "p", universe_sizes = c(i = Inf, h = Inf)
 )
 
 # The 0/1 scores of Table 7.7 with the logit model by maximum likelihood,

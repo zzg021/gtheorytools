@@ -1,7 +1,6 @@
-# A named list gives a Cartesian grid, the first of `facets` varying fastest;
-# a data frame gives explicit rows. `fixed_sizes` holds the G-study n of each
-# facet fixed in the G study. Size values are checked by .evaluate_d_study()
-# for each row, so an invalid size is reported in its own row.
+# The sizes of each D study: every combination of a named list, the first of
+# `facets` varying fastest, or the rows of a data frame. `fixed_sizes` holds the
+# G-study n of each facet fixed in the G study.
 .d_study_candidates <- function(d_sizes, facets, fixed_sizes) {
   fixed_facets <- names(fixed_sizes)
   if (is.numeric(d_sizes) && is.null(dim(d_sizes))) {
@@ -35,14 +34,10 @@
   return(candidates)
 }
 
-# The D studies of a comparison with variables. Each facet has options: one
-# number for every variable or, for a facet nested within v in the D study, a
-# number for each variable, named by the levels of v. A named list gives
-# every combination of the options, the first of `facets` varying fastest; a
-# data frame gives one D study per row. `sizes` holds the d_sizes of each
-# D study and `size_table` their sizes, with a column for each linked facet
-# and for each variable of a facet nested within v. The values are checked
-# in each D study, so an invalid size is reported in its own row.
+# The D studies of a comparison with variables. An option of a facet is one
+# number for every variable or, for a facet nested within v, a number for each
+# variable. `sizes` holds the d_sizes of each D study and `size_table` their
+# sizes, with a column for each variable of a facet nested within v.
 .variable_d_study_candidates <- function(d_sizes, facets, independent_facets,
                                          variable_levels) {
   if (is.numeric(d_sizes) && is.null(dim(d_sizes))) {
@@ -118,8 +113,7 @@
   return(list(sizes = sizes, size_table = size_table))
 }
 
-# The size that an option gives a variable: its one number, or the number
-# named by the variable. An option that gives neither is NA.
+# The size that an option gives a variable, NA when it gives none.
 .option_size <- function(option, level) {
   if (is.numeric(option) && length(option) == 1L) {
     return(option[[1]])
@@ -130,9 +124,8 @@
   return(NA_real_)
 }
 
-# The columns of a comparison that hold the credible intervals of G, Phi, and,
-# with `has_eap`, EAP and, with variables, the ANOVA estimates of G and Phi.
-# Each value is the column of the table of coefficients that it comes from.
+# The columns of a comparison that hold the credible intervals and ANOVA
+# estimates, each with the column of the table of coefficients it comes from.
 .draw_columns <- function(multivariate, has_eap) {
   sources <- c(lower = "lower", upper = "upper")
   if (multivariate) {
@@ -148,9 +141,8 @@
 }
 
 # The estimates and standard errors of each variable in each D study of a
-# comparison, one row for each scenario and variable. `variable_results`
-# holds the table of each D study, NULL for one that failed, and
-# `draw_columns` the result of .draw_columns(), or NULL.
+# comparison. `variable_results` holds the table of each D study, NULL for one
+# that failed.
 .variable_scenarios <- function(variable_results, variable_levels, quantities, draw_columns) {
   n_candidates <- length(variable_results)
   n_variables <- length(variable_levels)
@@ -185,8 +177,7 @@
   return(result)
 }
 
-# The reference D study of a comparison is given by its row number: one for
-# every row, or one for each row.
+# `reference` is one row number for every row, or one for each row.
 .check_reference <- function(reference, n_candidates) {
   if (!is.numeric(reference) || !(length(reference) %in% c(1L, n_candidates)) ||
       !all(reference %in% seq_len(n_candidates))) {
@@ -200,8 +191,8 @@
   return(invisible(NULL))
 }
 
-# The cost of each D study, from a one-sided formula in its sample sizes such
-# as ~ 30 * o + o * t / 12. `sizes` holds the size columns of the comparison.
+# The cost of each D study, from a one-sided formula in its sample sizes such as
+# ~ 30 * o + o * t / 12.
 .scenario_cost <- function(cost, sizes) {
   size_note <- paste0(
     "a one-sided formula in the sample sizes (", paste(names(sizes), collapse = ", "),
@@ -222,12 +213,9 @@
   return(rep_len(as.numeric(value), nrow(sizes)))
 }
 
-# The difference of a quantity between two D studies of one G study, row
-# `row` less row `reference_row` of the comparison: G, Phi, or, with
-# `error_sd`, the SD of delta or Delta. The standard error is that of the
-# delta method, from the derivatives of each row in the G-study estimates;
-# from posterior draws, the difference is taken in each draw, and from the
-# jackknife, the difference in G or Phi is taken with each level deleted.
+# The difference of a quantity between rows `row` and `reference_row` of a
+# comparison: G, Phi, or, with `error_sd`, the SD of delta or Delta. The
+# standard error is by the delta method, the jackknife, or the posterior draws.
 .comparison_difference <- function(comparison, row, reference_row, quantity, error_sd) {
   result <- c(estimate = NA_real_, standard_error = NA_real_, lower = NA_real_,
               upper = NA_real_)
@@ -321,8 +309,7 @@
   return(comparison)
 }
 
-# One summary warning for the failed D studies of a comparison and those with
-# warnings.
+# One warning that counts the failed D studies and those with warnings.
 .warn_scenario_status <- function(scenarios) {
   n_errors <- sum(scenarios$status == "error")
   n_warnings <- sum(nzchar(scenarios$warning))
@@ -365,16 +352,10 @@
 #' @section Differences from a reference D study:
 #' The D studies of a comparison use the same estimated variance components,
 #' so their coefficients are correlated, and the standard error of a
-#' difference is often much smaller than those of the two coefficients. With
-#' \eqn{\mathbf g_1}{g1} and \eqn{\mathbf g_0}{g0} the derivatives of a
-#' coefficient with respect to the estimated components in a D study and in
-#' the reference, and \eqn{V} the covariance matrix of the estimates, the
-#' delta method gives
-#' \deqn{SE = \sqrt{(\mathbf g_1 - \mathbf g_0)^\top V
-#'   (\mathbf g_1 - \mathbf g_0)}.}{SE = sqrt((g1 - g0)' V (g1 - g0)).}
-#' From a G study with `jackknife`, the difference in G or Phi is computed with
-#' each level of its facet deleted, and from a G study with
-#' `method = "bayes"`, it is computed for each posterior draw.
+#' difference is often much smaller than those of the two coefficients. It is
+#' computed by the delta method. From a G study with `jackknife`, the
+#' difference in G or Phi is computed with each level of its facet deleted, and
+#' from a G study with `method = "bayes"`, for each posterior draw.
 #'
 #' @section Multivariate G studies:
 #' For a G study with `variables`, each row is the D study of the composite
@@ -390,27 +371,25 @@
 #' @returns An object of class `d_study_comparison_general`, a list with the
 #'   following elements:
 #' \describe{
-#'   \item{\code{scenarios}}{A data frame with one row per D study. Columns
-#'     contain the row number (`scenario`), facet sample sizes, estimates of
-#'     `tau`, `delta`, `Delta`, `G`, and `Phi`, and of `EAP` where it is
-#'     defined, their `se_` columns, `se_available`, which is `TRUE` when
-#'     all of them are finite, and `status` (`"ok"`, `"warning"`, or
-#'     `"error"`) with the `warning` and `error` messages. See
-#'     [d_study_general()] for the
-#'     definitions of the variances and coefficients. With variables, the
-#'     estimates are those of the composite, and a facet nested within the
-#'     variables has a size column for each variable, such as `i_a` and
-#'     `i_b`. From a G study with `method = "bayes"`, the estimates are
-#'     posterior medians, the `se_` columns posterior standard deviations, and
-#'     `lower_G`, `upper_G`, `lower_Phi`, and `upper_Phi`, with `lower_EAP`
-#'     and `upper_EAP` where `EAP` is defined, the bounds of the credible
-#'     intervals; with variables, `anova_G` and `anova_Phi` are the
-#'     ANOVA estimates. With `reference`, `diff_G` and `diff_Phi` are the
-#'     coefficients less those of the reference D study, with their
-#'     `se_diff_` columns and, with `method = "bayes"`, `lower_diff_` and
-#'     `upper_diff_` columns. With `cut_score`, `Phi_lambda` and
-#'     `se_Phi_lambda` are the index of dependability for it and its standard
-#'     error. With `cost`, `cost` is the cost of each D study.}
+#'   \item{\code{scenarios}}{A data frame with one row per D study: the row
+#'     number (`scenario`), the facet sample sizes, and the estimates of `tau`,
+#'     `delta`, `Delta`, `G`, and `Phi` (see [d_study_general()]), and of `EAP`
+#'     where it is defined, with their `se_` columns. `se_available` is `TRUE`
+#'     when all of these are finite, and `status` is `"ok"`, `"warning"`, or
+#'     `"error"`, with the `warning` and `error` messages.
+#'
+#'   The arguments add columns: `reference` the differences `diff_G` and
+#'   `diff_Phi` from the reference D study, with their `se_diff_` columns;
+#'   `cut_score` the index `Phi_lambda` and `se_Phi_lambda`; and `cost` the
+#'   `cost` of each D study.
+#'
+#'   With variables, the estimates are those of the composite, and a facet
+#'   nested within the variables has a size column for each variable, such as
+#'   `i_a` and `i_b`. From a G study with `method = "bayes"`, the estimates
+#'   are posterior medians and the `se_` columns posterior standard
+#'   deviations, with the bounds of the credible intervals in `lower_` and
+#'   `upper_` columns for the coefficients and their differences; with
+#'   variables, `anova_G` and `anova_Phi` are the ANOVA estimates.}
 #'   \item{\code{variable_scenarios}}{With variables, a data frame with one
 #'     row for each D study and variable: `scenario`, `variable`, and the
 #'     same estimates and other columns for that variable.}
@@ -418,20 +397,11 @@
 #'     mean-score component: `scenario`, `effect`, `effect_label`, and the part
 #'     of the component in `delta` and in `Delta`. With variables, the
 #'     components are those of the composite.}
-#'   \item{\code{coefficient_jackknife}}{From a G study with `jackknife`, a
-#'     list with the matrix of G and Phi of each D study with each level of the
-#'     facet deleted.}
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
 #'     `method = "bayes"`, a list with the matrix of posterior draws of `tau`,
 #'     `delta`, `Delta`, `G`, `Phi`, and, where it is defined, `EAP` of each
 #'     D study, those of the composite with variables, and the level of the
 #'     credible intervals.}
-#'   \item{\code{gradients}, \code{vcov_source}}{The derivatives of `G`,
-#'     `Phi`, `delta`, and `Delta` of each D study with respect to the G-study
-#'     estimates, a matrix for each quantity with a row for each D study, and
-#'     the G-study estimates and covariance information for differences
-#'     between rows. Bayesian comparisons retain the original component
-#'     draws to check that sets have the same draw order.}
 #'   \item{Design information}{\code{g_design}, \code{d_design},
 #'     \code{object_of_measurement}, \code{universe_sizes},
 #'     \code{size_columns} (the names of the size columns of `scenarios`),
@@ -439,6 +409,11 @@
 #'     \code{reference}, \code{cut_score}, and \code{cost}, which apply to all
 #'     rows; with variables, also
 #'     \code{variable_facet}, \code{variable_levels}, and \code{weights}.}
+#'   \item{Used by other functions}{\code{coefficient_jackknife}, G and Phi of
+#'     each D study with each level of the jackknife facet deleted;
+#'     \code{gradients}, the derivatives of `G`, `Phi`, `delta`, and `Delta`
+#'     with respect to the G-study estimates; and \code{vcov_source}, those
+#'     estimates with their covariance matrix or posterior draws.}
 #' }
 #' @seealso [find_d_designs()] to select D studies that meet a target or are
 #'   within a budget; [combine_d_studies()] to compare D studies of different
@@ -570,8 +545,7 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
       return(.evaluate_d_study(prepared, sizes, comparison = TRUE))
     }
     results_table <- "coefficient_results"
-    # The single-observation components in the G-study components, whose
-    # covariance matrix gives the standard errors of differences.
+    # The single-observation components in the G-study components.
     to_estimates <- prepared$component_weights
     g_effects <- colnames(to_estimates)
     vcov_source <- list(
@@ -579,8 +553,7 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
       estimate_vcov = g_study_result$variance_component_vcov[g_effects, g_effects, drop = FALSE]
     )
   }
-  # A shared covariance matrix alone does not identify a G study. Posterior
-  # differences also require the same draws in the same order.
+  # The quantities that identify the G study when comparisons are combined.
   vcov_source$draws <- g_study_result$variance_component_draws
   vcov_source$jackknife <- g_study_result$jackknife
   vcov_source$method <- g_study_result$method
@@ -664,8 +637,8 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
     if (!is.null(coefficient_jackknife)) {
       coefficient_jackknife[[i]] <- result$coefficient_jackknife
     }
-    # The derivatives of each quantity in the G-study estimates, a row for
-    # each D study.
+    # The derivatives of each quantity in the G-study estimates, a row per D
+    # study.
     row_gradients <- rbind(result$coefficient_gradients, result$error_gradients)
     if (!is.null(to_estimates)) {
       row_gradients <- row_gradients %*% to_estimates
@@ -721,7 +694,6 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
     result$weights <- weights
   }
   class(result) <- "d_study_comparison_general"
-  # The differences from the reference, for the D studies without an error.
   result <- .add_reference_differences(result, reference)
   .warn_scenario_status(result$scenarios)
   return(result)
@@ -754,8 +726,8 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
     return(invisible(x))
   }
 
-  # With variables: the universe size of a facet for each variable when they
-  # differ, and the weights of the composite.
+  # With variables: universe sizes that differ, and the weights of the
+  # composite.
   for (facet in colnames(x$universe_sizes)) {
     sizes <- x$universe_sizes[, facet]
     shown <- sizes[[1]]
@@ -786,8 +758,6 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
   return(invisible(x))
 }
 
-# The printed scenarios of a comparison: sizes, G, Phi, EAP where it is
-# reported, and status when a scenario has a warning or error.
 .print_scenarios <- function(x, facets, digits, row.names, ...) {
   columns <- c(
     "scenario", facets, "G", "Phi",
@@ -836,8 +806,7 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
   return(invisible(NULL))
 }
 
-# The printed differences of G and Phi from those of the reference D study,
-# which is named in a column when the rows have different ones.
+# The printed differences, with the reference in a column when it varies.
 .print_differences <- function(x, facets, digits, row.names, ...) {
   columns <- c("diff_G", "se_diff_G", "diff_Phi", "se_diff_Phi")
   if (!is.null(x$coefficient_draws)) {
@@ -870,8 +839,8 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
   return(invisible(NULL))
 }
 
-# An error SD is on the scale of the scores. With an even number of
-# draws, the median SD can differ from the square root of the median variance.
+# The estimate of a quantity in each D study, with delta and Delta as error SDs.
+# From posterior draws an error SD is the median of the SDs.
 .scenario_estimates <- function(comparison, quantity) {
   values <- comparison$scenarios[[quantity]]
   if (!quantity %in% c("delta", "Delta")) {
@@ -1016,8 +985,7 @@ find_d_designs <- function(comparison, coefficient, target = NULL, probability =
   if (is.null(target) && is.null(budget)) {
     stop("Give a target, a budget, or both.", call. = FALSE)
   }
-  # The target of an error SD is its largest value, in the units of the
-  # scores; that of a coefficient is its smallest value.
+  # The target is the largest error SD or the smallest coefficient.
   error_sd <- coefficient %in% c("delta", "Delta")
   estimates <- .scenario_estimates(comparison, coefficient)
   if (error_sd) {
@@ -1032,8 +1000,7 @@ find_d_designs <- function(comparison, coefficient, target = NULL, probability =
          target < 0 || target > 1)) {
     stop("target must be a single finite number between 0 and 1.", call. = FALSE)
   }
-  # A value equal to the target up to rounding error meets it; the tolerance
-  # is the default of all.equal(). Without a target, every value meets it.
+  # A value equal to the target up to rounding error meets it.
   rounding_tolerance <- sqrt(.Machine$double.eps)
   within_target <- function(x) {
     if (is.null(target)) {
@@ -1070,7 +1037,7 @@ find_d_designs <- function(comparison, coefficient, target = NULL, probability =
     scenarios$posterior_probability <- values
     meets <- values >= probability - rounding_tolerance
   }
-  # NA means that the D study failed or its selected quantity is undefined.
+  # NA for a failed D study or an undefined quantity.
   meets_target <- meets
   meets_target[!is.finite(values) | !is.finite(estimates)] <- NA
   is_limit <- .is_limit(comparison)
@@ -1132,14 +1099,14 @@ find_d_designs <- function(comparison, coefficient, target = NULL, probability =
   ))
 }
 
-# A row with n' = Inf is the limit as the conditions of that facet grow.
+# Whether each row has n' = Inf for some facet.
 .is_limit <- function(comparison) {
   sizes <- comparison$scenarios[comparison$size_columns]
   return(rowSums(sizes == Inf, na.rm = TRUE) > 0)
 }
 
-# At each cost, keep all ties for the highest merit only if it exceeds
-# the best merit at every lower cost.
+# The designs with the highest merit at their cost, when it exceeds the best
+# merit at every lower cost.
 .efficient_designs <- function(merit, cost, compared) {
   result <- rep(NA, length(merit))
   ranked <- compared[order(cost[compared], -merit[compared])]
@@ -1237,9 +1204,7 @@ print.d_study_selection <- function(x, ..., digits = 7, row.names = FALSE) {
   return(invisible(x))
 }
 
-# One line that describes the D studies of a comparison: the D-study design,
-# the object of measurement, the universe sizes, and, with variables, the
-# weights of the composite.
+# One printed line that describes the D studies of a comparison.
 .comparison_description <- function(x) {
   if (!is.null(x$sets)) {
     return(paste(x$sets$description, collapse = " / "))
@@ -1317,8 +1282,7 @@ combine_d_studies <- function(..., reference = NULL) {
     )
   }
   first <- comparisons[[1]]
-  # Comparisons of one G study have the same estimates, with the same
-  # covariance matrix.
+  # Comparisons of one G study have the same estimates and covariance matrix.
   same_g_study <- vapply(
     comparisons, function(x) {
       return(identical(x$g_design, first$g_design) &&
@@ -1342,9 +1306,7 @@ combine_d_studies <- function(..., reference = NULL) {
     stop("Name every comparison, each with its own name, or none.", call. = FALSE)
   }
 
-  # The rows of every set, with the columns of all of them; a column that a
-  # set lacks is NA in its rows. The differences are those of the combined
-  # reference.
+  # The rows of every set; a column that a set lacks is NA in its rows.
   size_columns <- unique(unlist(lapply(comparisons, function(x) x$size_columns)))
   tables <- vector("list", length(comparisons))
   for (k in seq_along(comparisons)) {
@@ -1430,8 +1392,6 @@ combine_d_studies <- function(..., reference = NULL) {
   return(result)
 }
 
-# The printed comparison of several sets of D studies: each set, then the
-# scenarios.
 .print_comparison_sets <- function(x, digits, row.names, ...) {
   cat("D-study comparison of ", nrow(x$sets), " sets\n", sep = "")
   set_names <- format(paste0(x$sets$set, ":"))

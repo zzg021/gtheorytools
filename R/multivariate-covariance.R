@@ -1,22 +1,11 @@
-# Covariance matrix of the estimates of a G study with variables for
-# unbalanced data.
-#
-# The estimate r of the estimates of variables (a, b) is a bilinear form
-# y_a' M_r y_b in the scores of a and b, with a = b for a variance component,
-# and M_r = sum_t w[r, t] L_at Lambda_t^{-1} L_bt' over the T terms t:
-#   - a variance component of a: L_at marks the t cell of each score of a,
-#     and Lambda_t holds the numbers of scores in the t cells;
-#   - a covariance component of a and b: L_at has 1 / n_a(u) for each score
-#     of a in a cell u of the linked facets where both variables have
-#     scores, in the column of the t cell of u, and Lambda_t holds the
-#     numbers of such cells u in the t cells.
-# The scores have Cov(y_b, y_d) = sum_beta sigma_bd(beta) Z_b,beta Z_d,beta',
-# where Z_b,beta marks the beta cell of each score of b and the sum is over
-# the effects of the variable for b = d and over the linked effects
-# otherwise. Under normality, for estimate s of variables (c, d),
+# Covariance matrix of the estimates of a G study with variables for unbalanced
+# data. An estimate of variables (a, b) is a bilinear form y_a' M_r y_b in their
+# scores, with M_r = sum_t w[r, t] L_at Lambda_t^{-1} L_bt' over the T terms t,
+# L_at marking the t cell of each score of a, with a weight for a covariance
+# component, and Lambda_t the counts of the t cells. For an estimate s of
+# variables (c, d),
 #   Cov(theta_r, theta_s) = tr(M_r Cov(y_b, y_d) M_s' Cov(y_c, y_a))
-#                         + tr(M_r Cov(y_b, y_c) M_s Cov(y_d, y_a)),
-# a linear combination of products of two components.
+#                         + tr(M_r Cov(y_b, y_c) M_s Cov(y_d, y_a)).
 
 # Inner products <X_i, Y_j> of two lists of sparse matrices of equal
 # dimensions.
@@ -27,10 +16,10 @@
   return(result)
 }
 
-# For one side of a family of estimates, the matrix
-# Lambda_t^{-1/2} L_t' Z_beta of each T term t and each effect beta. `rows`
-# are the scores of the variable that enter with the given weights, and
-# `t_cells` their cell in each T term.
+# Lambda_t^{-1/2} L_t' Z_beta of each T term t and effect beta, for one side of
+# a family of estimates, with Z_beta the beta cells of the scores. `rows` are
+# the scores that enter, with their weights, and `t_cells` their cells in each T
+# term.
 .side_tables <- function(rows, weights, t_cells, t_sizes, effect_cells, n_effect_cells) {
   result <- list()
   for (t_term in names(t_cells)) {
@@ -49,16 +38,12 @@
   return(result)
 }
 
-# For the estimates r of family f, of variables (a, b), and s of family g,
-# of variables (c, d): the coefficient of sigma_bd(beta) sigma_ca(beta') in
-# tr(M_r Cov(y_b, y_d) M_s' Cov(y_c, y_a)), an array over r, s, beta, and
-# beta'. With `swap`, g is taken as its transpose, of variables (d, c),
-# which gives the second trace. With A_t = Lambda_t^{-1/2} L_at' Z_a,beta'
-# and B_t, C_u, D_u likewise for b and beta, c and beta', and d and beta,
-# the trace for T terms t of f and u of g is
-#   tr(B_t D_u' C_u A_t') = <B_t D_u', A_t C_u'> = <D_u' C_u, B_t' A_t>.
-# The second form is used when both T terms have many cells, and the first
-# otherwise, so that no product is larger than a table of cells.
+# For the estimates r of family f, of variables (a, b), and s of family g, of
+# variables (c, d): the coefficient of sigma_bd(beta) sigma_ca(beta') in the
+# first trace, an array over r, s, beta, and beta'. With `swap`, g is
+# transposed, which gives the second trace. With A_t, B_t, C_u, D_u the side
+# tables, the trace is <D_u' C_u, B_t' A_t> when both T terms have many cells,
+# and <B_t D_u', A_t C_u'> otherwise.
 .family_pair_coefficients <- function(f, g, swap, effects_bd, effects_ca) {
   a_tables <- f$left_tables
   b_tables <- f$right_tables
@@ -124,20 +109,12 @@
   return(result)
 }
 
-# Unbiased estimate, under normality, of the covariance matrix of the
-# estimates. The covariance of two estimates is a linear combination of
-# products of two components, vec(Cov) = G vec(sigma sigma'), and
-# E[theta_k theta_l] = sigma_k sigma_l + Cov(theta_k, theta_l), so the
-# products are estimated without bias by solving (I + G) p = vec(theta
-# theta'), and G p estimates the covariances. The covariance of estimates of
-# variables (a, b) and (c, d) involves only products of components of
-# (b, d) and (c, a) or of (b, c) and (d, a), so the system is solved
-# separately for each set of four variables. Where it is singular, as for a
-# linked effect with 1 degree of freedom, the solution of least norm is
-# used, and an entry that the solutions do not share is NA.
-#
-# `variance_weights[[a]]` and `pair_weights[["a|b"]]` hold the coefficients
-# of the T terms, the mean first, in the estimates of each family.
+# Unbiased estimate, under normality, of the covariance matrix of the estimates:
+# G p, where p solves (I + G) p = vec(theta theta'), separately for each set of
+# four variables. A singular system takes the solution of least norm, and an
+# entry that its solutions do not share is NA. `variance_weights[[a]]` and
+# `pair_weights[["a|b"]]` hold the coefficients of the T terms, the mean first,
+# in the estimates of each family.
 .multivariate_covariance_unbalanced <- function(observed, variable, linked_facets,
                                                 within_effects, linked_effects, index,
                                                 estimates, variance_weights, pair_weights) {
@@ -146,8 +123,7 @@
   n_variables <- length(variance_weights)
   variable_position <- as.integer(observed[[variable]])
 
-  # The cell of each score in each effect. An effect with a facet nested
-  # within v has separate cells for each variable.
+  # An effect with a facet nested within v has separate cells for each variable.
   effect_cells <- list()
   for (effect in within_effects) {
     columns <- .parse_effect(effect)
@@ -224,7 +200,6 @@
   }
 
   # G, with row (r, s) and column (k, l) at (s - 1) n + r and (l - 1) n + k.
-  # Cov(theta_s, theta_r) has the same coefficients as Cov(theta_r, theta_s).
   g_rows <- list()
   g_columns <- list()
   g_values <- list()
@@ -262,9 +237,7 @@
     dims = c(n_estimates^2, n_estimates^2)
   )
 
-  # The products are symmetric, p[k, l] = p[l, k], so each system has one
-  # unknown and one equation for each pair of estimates r <= s among the
-  # pairs with the same four variables.
+  # p[k, l] = p[l, k], so each system has one equation for each pair r <= s.
   pair_r <- rep(seq_len(n_estimates), times = n_estimates)
   pair_s <- rep(seq_len(n_estimates), each = n_estimates)
   first <- pmin(pair_r, pair_s)

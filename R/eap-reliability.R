@@ -17,10 +17,8 @@
   return(totals)
 }
 
-# The logs of the elementary symmetric functions of exp(form_logit), one
-# form per row: column t + 1 is the log of the sum, over the sets of t items,
-# of exp(the sum of their logits). Items are added one at a time on the log
-# scale.
+# The logs of the elementary symmetric functions of exp(form_logit), one form
+# per row: column t + 1 has the function of order t.
 .log_symmetric_functions <- function(form_logit) {
   n_items <- ncol(form_logit)
   log_gamma <- matrix(-Inf, nrow(form_logit), n_items + 1L)
@@ -35,12 +33,10 @@
   return(log_gamma)
 }
 
-# mass * Pr(total = t | theta) for dichotomous scores with
-# logit P(X_i = 1 | theta) = theta + form_logit_i, as an array of theta by
-# form (the rows of form_logit) by total. Pr(total = t | theta) =
-# exp(t theta) gamma_t / prod_i [1 + exp(theta + form_logit_i)], with gamma_t
-# the elementary symmetric function of exp(form_logit), so the items enter
-# once rather than at every value of theta.
+# mass * Pr(total = t | theta) for dichotomous scores, an array of theta by form
+# by total, with gamma_t the elementary symmetric function of exp(form_logit):
+#   Pr(total = t | theta) = exp(t theta) gamma_t /
+#                           prod_i [1 + exp(theta + form_logit_i)].
 .dichotomous_joint <- function(theta, mass, form_logit) {
   log_gamma <- .log_symmetric_functions(form_logit)
   # log prod_i [1 + exp(theta + form_logit_i)], theta by form
@@ -60,14 +56,9 @@
 }
 
 # Var(E[theta | total]) / sd^2 for theta ~ N(0, sd^2) and items with
-# P(X_i <= k | theta) = F(thresholds_k - theta - item_logit_i), the score
-# counted from the lowest category, for one form (a vector of logits) or one
-# form per row of a matrix. The threshold of dichotomous scores is zero, so
-# logit P(X_i = 1 | theta) = theta + item_logit_i, and their total is
-# sufficient for theta: E[theta | total] is then the posterior mean given the
-# scores. The integrals over theta are sums over a grid with steps of `step`
-# SDs: 0.05 resolves the posterior of theta for reliabilities up to .998, and
-# 0.1 up to .99.
+# P(X_i <= k | theta) = F(thresholds_k - theta - item_logit_i), for one form (a
+# vector of logits) or one form per row of a matrix. The integrals over theta
+# are sums over a grid with steps of `step` SDs.
 .eap_reliability <- function(sd, item_logit, thresholds, step = 0.05) {
   form_logit <- rbind(item_logit, deparse.level = 0)
   # A person variance at the zero boundary leaves nothing to predict.
@@ -101,12 +92,8 @@
 }
 
 # Standard normal deviates for the conditions (columns) of a set of forms
-# (rows). Each column holds the values qnorm((k - 0.5) / n_forms) in an order
-# of its own, a Latin hypercube, so the effect of every condition has the
-# normal distribution over the forms. The orders are those of a multiplicative
-# congruential sequence (Park & Miller, 1988), the same at every call. There
-# are 4000 / n forms of n conditions, and at least 20: longer forms differ
-# less from one another.
+# (rows): a Latin hypercube in the order of a multiplicative congruential
+# sequence (Park & Miller, 1988), the same at every call.
 .form_deviates <- function(n_conditions) {
   n_forms <- max(20, ceiling(4000 / n_conditions))
   strata <- qnorm((seq_len(n_forms) - 0.5) / n_forms)
@@ -123,10 +110,9 @@
   return(deviates)
 }
 
-# The mean of the EAP reliability over forms whose conditions have normal
-# logits with mean `mean_logit` and SD `condition_sd` at an effect of zero.
-# `forms` holds one matrix of deviates for each number of conditions an
-# object of measurement has, and `share` the share of the objects with it.
+# The mean EAP reliability over forms with normal condition logits. `forms`
+# holds a matrix of deviates for each number of conditions of an object, and
+# `share` the share of the objects with it.
 .mean_eap_reliability <- function(sd, condition_sd, mean_logit, thresholds, forms,
                                   share) {
   mean_reliability <- 0
@@ -143,18 +129,14 @@
   return(mean_reliability)
 }
 
-# The EAP reliability is reported for dichotomous and ordinal scores in the
-# designs of the object of measurement and one other facet, crossed with it
-# or nested within it.
+# EAP is for the logit models in designs of the object of measurement and one
+# other facet.
 .has_eap_reliability <- function(g_study_result) {
   return(.latent_response(g_study_result$family) &&
            length(g_study_result$parents) == 2L)
 }
 
-# The EAP row and its delta-method SE. Fixed conditions use their G-study
-# logits; random crossed conditions are averaged over forms with known
-# effects. Nested conditions share one distribution given the object's
-# effect. With the G-study pattern (d_sizes = NULL), average over the
+# The EAP row and its delta-method SE. With d_sizes = NULL it averages over the
 # observed numbers of scores per object.
 .eap_coefficient <- function(g_study_result, object_of_measurement, d_sizes,
                              se_available) {
@@ -173,8 +155,7 @@
     thresholds <- glmmTMB::family_params(fit)
     fixed_effects <- fixed_effects[names(fixed_effects) != "(Intercept)"]
   }
-  # The thresholds are the last parameters; dichotomous scores have the
-  # threshold zero.
+  # The thresholds are the last parameters; that of dichotomous scores is zero.
   thresholds_of <- function(parameters) {
     if (!ordinal) {
       return(0)
@@ -184,8 +165,7 @@
   }
 
   if (length(g_study_result$fixed_facets) > 0) {
-    # One row of the fixed-effects design for each condition: its logit at an
-    # effect of zero.
+    # One row of the fixed-effects design for each condition.
     condition_design <- unique(lme4::getME(fit, "X"))[, names(fixed_effects), drop = FALSE]
     reliability <- function(parameters) {
       beta <- parameters[1L + seq_along(fixed_effects)]
@@ -220,9 +200,8 @@
       forms <- lapply(n_conditions, .form_deviates)
       facet_sd <- sqrt(g_study_result$variance_component[[facet]])
     }
-    # The parameters are the SD of the object, the SD of a crossed facet, the
-    # grand mean of dichotomous scores, which is the mean logit of a
-    # condition, and the thresholds.
+    # The parameters: the SD of the object, the SD of a crossed facet, the grand
+    # mean of dichotomous scores, and the thresholds.
     reliability <- function(parameters) {
       condition_sd <- 0
       if (!nested) {
@@ -246,9 +225,6 @@
 
   standard_error <- NA_real_
   if (se_available) {
-    # Forward differences take one value of the reliability for each
-    # parameter, and give the standard error of numDeriv's default method to
-    # about 4 digits.
     gradient <- numDeriv::grad(reliability, estimate, method = "simple")
     variance <- drop(gradient %*% estimate_vcov %*% gradient)
     standard_error <- sqrt(variance)
@@ -259,11 +235,8 @@
 }
 
 # The EAP reliability at the parameters of each posterior draw, NA for draws
-# that are not used. Fixed conditions have their logits in the draw. Random
-# crossed conditions are averaged over 20 of the forms of .form_deviates(),
-# taken in turn, so successive draws use other forms. Ordinal scores take
-# longer and use at most `max_ordinal_draws` draws, evenly spaced. The grid
-# has steps of 0.1 SD.
+# that are not used. Each draw takes 20 of the forms of .form_deviates() in
+# turn.
 .eap_draws <- function(g_study_result, object_of_measurement, d_sizes,
                        max_ordinal_draws = 1000) {
   facet <- setdiff(names(g_study_result$parents), object_of_measurement)

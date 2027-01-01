@@ -44,9 +44,8 @@
 }
 
 # The T terms of .anova_table() with each level of `facet` deleted, a row for
-# each level and a column for the mean and each effect. In balanced data the
-# cells of an effect with this facet belong to one level each, whose squared
-# totals are left out. For the other effects, every cell loses its scores from
+# each level and a column for the mean and each effect. The cells of an effect
+# with this facet belong to one level each; the other cells lose the scores of
 # the deleted level.
 .jackknife_t_terms <- function(dat, effect_names, facet) {
   level <- .cell_index(dat[facet])
@@ -77,18 +76,10 @@
   return(result)
 }
 
-# The variance components with each level of `facet` deleted. The data stay
-# balanced without a level, so the components are the ANOVA estimates, which
-# REML gives as well when all of them are above zero.
-#
-# The differences between the levels leave out the sampling of the other
-# facets, whose mean squares have few degrees of freedom. Their part,
-# `facet_vcov`, uses the normal-theory variances of the mean squares of the
-# effects without `facet`, with the divisor of the method: df for REML, and
-# df + 2 for ANOVA (Brennan 2001, Eq. 6.1).
-#
-# A D study sets estimates below zero to zero, and the components with a level
-# deleted are moved by the same amount.
+# The variance components with each level of `facet` deleted, and `facet_vcov`,
+# the part of the covariance from the mean squares of the effects without
+# `facet`. Where an estimate is set to zero, its values with a level deleted
+# move by the same amount.
 .jackknife_components <- function(dat, effect_names, facet, variance_component, method) {
   fitted_effects <- names(variance_component)
   anova <- .anova_table(dat, effect_names)
@@ -96,8 +87,7 @@
   ms_weights <- ms_weights[fitted_effects, , drop = FALSE]
   computed <- drop(ms_weights %*% anova$mean_square)
 
-  # Every level deleted gives the same degrees of freedom and expected mean
-  # squares.
+  # Every level deleted gives the same degrees of freedom.
   reduced <- dat[.cell_index(dat[facet]) != 1, ]
   reduced_df <- .anova_table(reduced, effect_names)$df
   reduced_weights <- solve(.ems_coefficients(reduced, effect_names, reduced_df))
@@ -112,8 +102,6 @@
   ms_variance[.contains_facet(effect_names, facet)] <- 0
   facet_vcov <- ms_weights %*% (ms_variance * t(ms_weights))
 
-  # With a component at zero, the other REML estimates differ from the ANOVA
-  # estimates.
   if (method == "reml" && any(computed < 0)) {
     warning(
       "With a variance component at zero, the jackknife standard errors need ",
@@ -126,9 +114,8 @@
 }
 
 # The covariance matrix of functions of the components. `values` has each
-# function in a column, computed from the components with each level deleted,
-# and `gradients` has its derivatives in the components in a row, for the part
-# of the other facets.
+# function in a column, a row for each level deleted, and `gradients` its
+# derivatives in the components in a row.
 .jackknife_vcov <- function(jackknife, values, gradients) {
   n_levels <- nrow(values)
   from_levels <- (n_levels - 1)^2 / n_levels * cov(values)

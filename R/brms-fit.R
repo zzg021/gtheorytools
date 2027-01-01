@@ -48,8 +48,8 @@
   return(result)
 }
 
-# The Student-t prior with 3 degrees of freedom and scale `score_sd` of a
-# standard deviation, which brms truncates at zero.
+# The half Student-t prior of a standard deviation, which brms truncates at
+# zero.
 .sd_prior <- function(score_sd) {
   return(paste0("student_t(3, 0, ", signif(score_sd, 4), ")"))
 }
@@ -67,13 +67,8 @@
   return(c(default_prior[!is_replaced, ], user_prior))
 }
 
-# The priors of a univariate study. The components of dichotomous and ordinal
-# scores are in squared logits, so their scale is the SD of the logistic
-# residual, which is a constant and has no prior. With `has_fixed`, their fixed
-# effects have a normal prior: when the scores of a fixed condition are all in
-# the lowest or all in the highest category, the likelihood does not fall as
-# its logit grows without bound, and a flat prior would leave the posterior
-# improper.
+# The priors of a univariate study. With `has_fixed`, the fixed effects of the
+# logit models have a normal prior.
 .brms_prior <- function(user_prior, score_sd, family = "gaussian", has_fixed = FALSE) {
   if (.latent_response(family)) {
     default_prior <- brms::set_prior(.sd_prior(sqrt(pi^2 / 3)), class = "sd")
@@ -100,11 +95,8 @@
   return(invisible(NULL))
 }
 
-# The data of a brms model in which each cell of the random effects in `terms`,
-# such as "p:h", is a level of its own. brms names the levels of an interaction
-# by joining those of its facets with "_", so level "1_1" of p with "1" of h
-# and level "1" of p with "1_1" of h would be one level. The levels of such
-# facets are replaced by their numbers.
+# Replace the levels of facets by their numbers where the names that brms gives
+# the cells of an effect, the levels joined with "_", are not distinct.
 .distinct_brms_levels <- function(model_data, terms) {
   for (term in terms) {
     facets <- strsplit(term, ":", fixed = TRUE)[[1]]
@@ -125,7 +117,6 @@
   return(sweep(result, 2, sqrt(colSums(result^2)), "/"))
 }
 
-# The brms family of each family of scores.
 .brms_family <- function(family) {
   result <- switch(
     family,
@@ -136,12 +127,9 @@
   return(result)
 }
 
-# The model of the likelihood methods fitted by Markov chain Monte Carlo.
-# `terms` holds the terms of its random effects, `bayes_options` is the result
-# of .resolve_bayes_options(), and `fixed_columns` names the facets fixed in the
-# G study. For dichotomous and ordinal scores these have orthonormal contrasts,
-# with which independent normal priors of the coefficients give every level the
-# same prior; with treatment contrasts the first level would have another.
+# The model of the likelihood methods fitted by Markov chain Monte Carlo, with
+# the terms of its random effects in `terms` and the facets fixed in the G study
+# in `fixed_columns`.
 .fit_brms <- function(formula, model_data, terms, bayes_options, family = "gaussian",
                       fixed_columns = character(0)) {
   model_data <- model_data[!is.na(model_data$score), ]
@@ -162,9 +150,8 @@
   ))
 }
 
-# A brms model fitted by Markov chain Monte Carlo, with its diagnostics. R-hat
-# and the effective sample size are those of the parameters whose names match
-# `parameter_pattern`.
+# Sample a brms model. The diagnostics are those of the parameters whose names
+# match `parameter_pattern`.
 .sample_brms <- function(formula, model_data, prior, bayes_options, parameter_pattern,
                          family = gaussian()) {
   brm_arguments <- bayes_options[names(bayes_options) != "level"]
@@ -195,10 +182,8 @@
   return(list(fit = fit, diagnostics = diagnostics))
 }
 
-# Posterior draws of the variance components, one column per effect: the
-# squares of the standard deviations that brms samples. brms names them by the
-# terms of the model formula, such as sd_p:r:t__Intercept for pr:t. The
-# residual of dichotomous and ordinal scores is pi^2 / 3 in every draw.
+# Posterior draws of the variance components, one column per effect, from the
+# standard deviations that brms names by its terms, such as sd_p:r:t__Intercept.
 .variance_component_draws <- function(fit, design, family = "gaussian") {
   terms <- unname(design$lmer_terms[design$random_effects])
   brms_names <- paste0("sd_", terms, "__Intercept")
@@ -214,8 +199,7 @@
   return(result)
 }
 
-# The number of levels of each effect of a univariate study, NA for the
-# residual.
+# The number of levels of each effect, NA for the residual.
 .n_effect_levels <- function(fit, design) {
   terms <- design$lmer_terms[design$random_effects]
   result <- c(unlist(brms::ngrps(fit))[terms], NA)
@@ -223,12 +207,9 @@
   return(result)
 }
 
-# Whether each effect of a univariate study has no posterior SD: an effect with
-# 2 levels (see .uses_two_levels()). For dichotomous and ordinal scores, a
-# level whose scores are all in the lowest or all in the highest category is
-# not counted: its likelihood does not fall as its effect grows without
-# bound, so it leaves the tail of the likelihood of the SD as it is without
-# this level.
+# Whether each effect has 2 levels and so no posterior SD. For the logit models,
+# a level with all scores in the lowest or all in the highest category is not
+# counted.
 .has_two_levels <- function(fit, design, family) {
   if (!.latent_response(family)) {
     n_levels <- .n_effect_levels(fit, design)
@@ -249,21 +230,17 @@
   return(result)
 }
 
-# The effects with fewer than 5 levels, with their numbers of levels: the
-# data say little about these variances, so their estimates depend on the
-# priors.
+# The effects with fewer than 5 levels, with their numbers of levels.
 .few_levels <- function(n_levels, effect_labels) {
   has_few <- !is.na(n_levels) & n_levels < 5
   return(paste0(effect_labels[has_few], " (", n_levels[has_few], ")", recycle0 = TRUE))
 }
 
-# Posterior draws of the fixed part of the logit models: `logit` has a column
-# for each cell of the facets fixed in the G study, a row of `cells`, or one
-# column without them, with the logit at random effects of zero; `thresholds`
-# has a column for each threshold. As in .eap_reliability(), the threshold of
-# dichotomous scores is zero, and the location of ordinal scores is in the
-# thresholds. `observed_design` holds the levels of the data in the rows of
-# the fit, whose own levels can be numbers (see .distinct_brms_levels()).
+# Posterior draws of the fixed part of the logit models: `logit`, at random
+# effects of zero, has a column for each cell of the fixed facets, a row of
+# `cells`. The threshold of dichotomous scores is zero, and the location of
+# ordinal scores is in the thresholds. `observed_design` holds the levels of the
+# data in the rows of the fit.
 .fixed_part_draws <- function(fit, design, fixed_facets, family, observed_design) {
   first_scores <- 1
   if (length(fixed_facets) > 0) {
@@ -282,7 +259,6 @@
   ))
 }
 
-# The priors of a fit, as brms used them.
 .brms_prior_table <- function(fit) {
   result <- as.data.frame(brms::prior_summary(fit))
   result <- result[nzchar(result$prior), c("prior", "class", "coef", "group")]
@@ -290,13 +266,11 @@
   return(result)
 }
 
-# The posterior median of each column of a matrix of draws.
 .draw_medians <- function(draws) {
   return(apply(draws, 2, median))
 }
 
-# The bounds of the equal-tailed credible interval of each column of a matrix
-# of draws.
+# The bounds of the equal-tailed credible interval of each column of draws.
 .draw_intervals <- function(draws, level) {
   tail_probability <- (1 - level) / 2
   probabilities <- c(tail_probability, 1 - tail_probability)
@@ -322,17 +296,8 @@
   return(table)
 }
 
-# The posterior SD of a component is not reported for an effect with 2
-# levels. The density of the SD s of an effect with n levels falls as s^-4 in
-# the half Student-t prior and, with a flat prior of the mean, as s^-(n - 1)
-# in the likelihood, so with n = 2 the posterior variance of s^2 is infinite.
-# The Student-t prior that brms gives the grand mean of a univariate study
-# makes the likelihood fall as s^-n in the far tail. The posterior variance is
-# then finite, but its estimate from the draws has infinite sampling variance.
-#
-# Row r of `weights` holds the coefficients of a quantity in the G-study
-# components, and the quantity has no posterior SD when it uses a component
-# marked in `has_two_levels`.
+# Whether each quantity uses a component without a posterior SD. Row r of
+# `weights` holds the coefficients of a quantity in the G-study components.
 .uses_two_levels <- function(weights, has_two_levels) {
   return(as.vector((weights != 0) %*% has_two_levels) > 0)
 }
@@ -357,10 +322,8 @@
   return(result)
 }
 
-# Whether tau, delta, Delta, G, and Phi have no posterior SD. The first three
-# are linear in the mean-score components, with the coefficients in `weights`,
-# and `without_sd` marks the components without one. G and Phi are between 0
-# and 1, so they always have one.
+# Whether tau, delta, Delta, G, and Phi have no posterior SD; `without_sd` marks
+# the components without one. G and Phi, between 0 and 1, always have one.
 .coefficients_without_sd <- function(weights, without_sd) {
   variances <- weights[c("tau", "delta", "Delta"), , drop = FALSE]
   return(c(.uses_two_levels(variances, without_sd), FALSE, FALSE))

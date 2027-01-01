@@ -13,7 +13,7 @@ home:
 
 navbar:
   structure:
-    left: [intro, articles, reference]
+    left: [intro, articles, reference, news]
     right: [search, github]
 
 articles:
@@ -59,10 +59,11 @@ reference:
       - conditional_sem
   - title: Plots
     desc: >
-      Plot the variance components of a G study and the coefficients of
-      compared D studies.
+      Plot the variance components of a G study, one D study, and the
+      coefficients of compared D studies.
     contents:
       - plot.g_study_general
+      - plot.d_study_general
       - plot.d_study_comparison_general
   - title: Example data
     desc: Synthetic data sets from Brennan (2001).

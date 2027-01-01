@@ -1,8 +1,6 @@
-# g_study(), d_study(), and compare_d_studies() name the one- and two-facet
-# designs by keyword, with persons as the object of measurement. They compute
-# with design strings in which p, a, and b stand for the columns p, f1, and
-# f2, and report the components as P, F1, and F2 joined by x for crossing and
-# by : for nesting.
+# g_study(), d_study(), and compare_d_studies() compute with design strings in
+# which p, a, and b stand for the columns p, f1, and f2, and report the
+# components as P, F1, and F2 joined by x for crossing and by : for nesting.
 
 .keyword_symbols <- c(P = "p", F1 = "a", F2 = "b")
 
@@ -14,10 +12,8 @@
   fully_nested = "Two-facet fully nested G-study: F2:F1:P"
 )
 
-# The design string of each keyword and the keyword name of each of its
-# effects, named by the effect of the design string and in reported order.
-# The entries ending in F1:F2 are the nested D-study designs of a fully crossed
-# G study with F1 nested within F2.
+# The design string of each keyword and the keyword name of each of its effects,
+# in reported order. The entries ending in F1:F2 are D-study designs.
 .keyword_designs <- list(
   crossed = list(string = "p x a", effects = c(p = "P", a = "F1", pa = "PxF1")),
   nested = list(string = "a:p", effects = c(p = "P", "a:p" = "F1:P")),
@@ -66,8 +62,7 @@
   return(paste0(parts, collapse = ""))
 }
 
-# Positions that put effects of the design string in the order of
-# `effect_map`, the keyword names of `.keyword_designs`.
+# The positions that put effects in the order of `effect_map`.
 .reported_order <- function(effect_names, effect_map) {
   return(order(match(effect_names, names(effect_map))))
 }
@@ -78,8 +73,7 @@
   return(values)
 }
 
-# A matrix with effects as row and column names, or a one-row matrix or a
-# matrix of posterior draws with effects as column names.
+# Rename the rows and columns of a matrix, or the columns of a matrix of draws.
 .rename_effect_matrix <- function(values, effect_map) {
   if (is.null(values)) {
     return(NULL)
@@ -221,8 +215,12 @@
 #' @param fixed Optional name of the `f1` or `f2` column of a facet fixed in
 #'   the universe of admissible observations. `fully_crossed` allows either
 #'   facet and `partially_nested` only `f1`. Requires complete, balanced data.
-#' @param method `"reml"` (default) or `"anova"` for estimates from the expected
-#'   mean squares (see ANOVA estimates).
+#' @param method `"reml"` (default), `"anova"` for estimates from the expected
+#'   mean squares, or `"bayes"` for Bayesian estimates (see Estimation
+#'   methods).
+#' @param bayes_options For `method = "bayes"`, an optional named list of
+#'   arguments of [brms::brm()], such as `list(iter = 8000, seed = 1)`, and of
+#'   `level`, the level of the credible intervals, .95 by default.
 #' @param jackknife Whether to delete the persons one at a time for jackknife
 #'   standard errors (see Jackknife standard errors). Requires balanced data.
 #'
@@ -246,9 +244,31 @@
 #' D study. To fix a facet only in the D study, leave it random here and
 #' set its sample size equal to its universe size in [d_study()].
 #'
-#' @inheritSection g_study_general ANOVA estimates
-#' @inheritSection g_study_general Jackknife standard errors
-#' @inheritSection g_study_general Bayesian estimates
+#' @section Estimation methods:
+#' For balanced data with every estimate above zero, `method = "reml"` and
+#' `method = "anova"` give the same estimates, and the standard errors of REML
+#' are somewhat larger. The standard errors of ANOVA are then those of GENOVA
+#' (Brennan, 2001, Eq. 6.1). For unbalanced data, `method = "anova"` uses the
+#' analogous ANOVA (Sec. 7.1.1), as in urGENOVA. ANOVA estimates below zero are
+#' set to zero.
+#'
+#' `method = "bayes"` needs the brms package and a C++ toolchain. Estimates
+#' are posterior medians with credible intervals, and a D study is computed
+#' for each posterior draw. A component that uses an effect with fewer than 3
+#' levels has an `NA` standard error. [g_study_general()] describes the
+#' default priors, how to replace them, and the diagnostics. In
+#' [brms::set_prior()], the `group` of an effect is its term in the printed
+#' model formula, written with `P`, `F1`, and `F2`.
+#'
+#' @section Jackknife standard errors:
+#' The standard errors of REML and ANOVA assume normal effects. They are too
+#' small for scores that are far from normal, such as accuracy scored 0 or 1
+#' when most responses are correct. `jackknife = TRUE` estimates them by
+#' deleting each person in turn (Brennan, 2001, Sec. 6.1.2) and adds the
+#' sampling of the other facets, assuming normal effects. The estimates stay
+#' those of `method`. With `method = "reml"`, every component must be above
+#' zero; `method = "anova"` also gives the standard errors when a component is
+#' estimated at zero.
 #'
 #' @returns An object of class `g_study`, a list with the following elements:
 #' \describe{
@@ -261,52 +281,29 @@
 #'   \item{\code{variance_component}, \code{variance_component_se},
 #'     \code{variance_component_vcov}}{The fitted variance components,
 #'     their standard errors, and the covariance matrix used by [d_study()].}
-#'   \item{\code{method}}{The estimation method.}
-#'   \item{\code{anova_table}}{With `method = "anova"`, a data frame of
-#'     degrees of freedom, T terms (Brennan, 2001, Eq. 7.1), sums of squares,
-#'     mean squares, and the random effects estimates before those below zero
-#'     are set to zero.}
-#'   \item{\code{ems_coefficients}}{With `method = "anova"`, the matrix whose
-#'     row alpha and column beta give the coefficient of sigma^2(beta) in the
-#'     expected mean square of alpha.}
-#'   \item{\code{variance_component_draws}}{With `method = "bayes"`, the
-#'     matrix of posterior draws of the fitted components, one column per
-#'     effect.}
-#'   \item{\code{jackknife}}{With `jackknife = TRUE`, a list with the deleted
-#'     \code{facet}, the components with each person deleted
-#'     (\code{estimates}, a row for each person), and the part of their
-#'     covariance matrix from the sampling of the other facets
-#'     (\code{facet_vcov}).}
-#'   \item{\code{bayes_settings}}{With `method = "bayes"`, the priors, the
-#'     level of the credible intervals, the effects with fewer than 5 levels
-#'     (\code{few_levels}), and whether each effect has
-#'     fewer than 3 levels (\code{has_two_levels}).}
-#'   \item{\code{fit}}{The fitted `lmer` or `brms` model.}
-#'   \item{\code{fit_diagnostics}}{Singularity and convergence information,
-#'     with messages and warnings from `lmer`. With `method = "bayes"`, the
-#'     number of draws, the largest R-hat and smallest effective sample size
-#'     of the standard deviations, the number of divergent transitions, and
-#'     the warnings of brms.}
+#'   \item{\code{anova_table}, \code{ems_coefficients}}{With
+#'     `method = "anova"`, a data frame of degrees of freedom, T terms (Brennan,
+#'     2001, Eq. 7.1), sums of squares, mean squares, and the estimates before
+#'     those below zero are set to zero; and the matrix of the coefficients of
+#'     the components (columns) in the expected mean squares (rows).}
+#'   \item{\code{variance_component_draws}, \code{bayes_settings}}{With
+#'     `method = "bayes"`, the matrix of posterior draws of the fitted
+#'     components, one column per effect, and the priors and level of the
+#'     credible intervals.}
+#'   \item{\code{fit}, \code{fit_diagnostics}}{The fitted `lmer` or `brms`
+#'     model, and its convergence information with messages and warnings.}
 #'   \item{Design information}{\code{g_design}, \code{design_label},
 #'     \code{formula}, \code{n_facets}, \code{facet_columns},
-#'     \code{fixed_facet}, and \code{sample_sizes}, which is `NA` for a
-#'     nested facet with unequal numbers of conditions.}
-#'   \item{\code{observed_design}}{The P, F1, and F2 columns of the observed
-#'     scores.}
-#'   \item{\code{balanced}}{Whether every cell holds one score and each nested
-#'     facet has the same number of conditions in every level of its parent.}
-#'   \item{\code{general}}{The same G study as an object of class
-#'     `g_study_general`, with p, a, and b for P, F1, and F2, from which
-#'     [d_study()] computes.}
+#'     \code{fixed_facet}, \code{balanced}, and \code{sample_sizes}, which is
+#'     `NA` for a nested facet with unequal numbers of conditions.}
+#'   \item{Used by other functions}{\code{method}, \code{jackknife},
+#'     \code{observed_design}, and \code{general}, the same G study as an
+#'     object of class `g_study_general`.}
 #' }
 #' Elements for the other methods are `NULL`.
 #'
 #' @references
 #' Brennan, R. L. (2001). *Generalizability theory*. Springer.
-#'
-#' Bürkner, P.-C. (2017). brms: An R package for Bayesian multilevel models
-#' using Stan. *Journal of Statistical Software*, *80*(1), 1--28.
-#' \doi{10.18637/jss.v080.i01}
 #'
 #' @seealso [d_study()]; [g_study_general()] for designs written as design
 #'   strings.
@@ -337,13 +334,6 @@
 #'   method = "anova"
 #' )
 #'
-#' # p x (i:h) with 2, 4, and 2 items in the levels of h (Table 7.5), and
-#' # the analogous ANOVA estimates (Sec. 7.1.3).
-#' g_study(
-#'   brennan_p_x_i_in_h_unbalanced, p = "p", f1 = "h", f2 = "i",
-#'   design = "partially_nested", method = "anova"
-#' )
-#'
 #' # Bayesian estimates for p x (r:t) (Table 3.4).
 #' \dontrun{
 #' g_study(
@@ -366,8 +356,6 @@ g_study <- function(data, score_column = "score", p, f1, f2 = NULL, design,
   keyword_design <- .keyword_design(design)
   effect_map <- keyword_design$effects
 
-  # The design string writes the facets as p, a, and b, and the lmer model
-  # names them P, F1, and F2.
   facets <- facet_columns
   names(facets) <- .keyword_symbols[names(facet_columns)]
   model_names <- names(facet_columns)
@@ -478,8 +466,7 @@ print.g_study <- function(x, ..., digits = 7) {
   return(invisible(x))
 }
 
-# The D-study design of a keyword G study: the keyword, its nesting order, and
-# its design string and effects.
+# The keyword, nesting order, design string, and effects of the D-study design.
 .resolve_keyword_d_design <- function(g_design, d_design, d_nesting, n_facets) {
   if (n_facets == 1) {
     allowed_designs <- c("crossed", "nested")
@@ -556,8 +543,7 @@ print.g_study <- function(x, ..., digits = 7) {
   ))
 }
 
-# The checks of d_study() and compare_d_studies() that do not depend on
-# d_sizes, with the sizes named F1 and F2.
+# The checks of d_study() and compare_d_studies() that do not depend on d_sizes.
 .prepare_keyword_d_study <- function(g_study_result, universe_sizes, d_design, d_nesting) {
   .validate_g_study_result(g_study_result, "g_study")
   facet_names <- names(g_study_result$facet_columns)[-1]
@@ -579,8 +565,7 @@ print.g_study <- function(x, ..., digits = 7) {
   ))
 }
 
-# The result of d_study_general() with the keyword names of the D-study and
-# G-study effects.
+# The result of d_study_general() with the keyword names of the effects.
 .keyword_d_study_result <- function(general, prepared, g_study_result) {
   facet_columns <- g_study_result$facet_columns
   facet_names <- prepared$facet_names
@@ -673,7 +658,6 @@ print.g_study <- function(x, ..., digits = 7) {
 #' computed for each posterior draw, and with `jackknife`, G and Phi are
 #' computed with each person deleted.
 #'
-#' @inheritParams d_study_general
 #' @param g_study_result The object returned by [g_study()].
 #' @param universe_sizes Universe sizes N', named `F1`, or `F1` and `F2`:
 #'   whole numbers or `Inf` for an infinite universe. A facet fixed in the
@@ -683,14 +667,28 @@ print.g_study <- function(x, ..., digits = 7) {
 #' @param d_nesting `"F2:F1"` or `"F1:F2"`, required when a fully crossed
 #'   G study is recoded to a nested design. It is `"F2:F1"` for a nested
 #'   G study.
+#' @param d_sizes D-study sample sizes n', whole numbers named as in
+#'   `universe_sizes`, with `1 <= n' <= N'`. For a nested facet, n' is the
+#'   number of conditions in each level of the facets it is nested within.
+#'   `Inf`, for a facet with an infinite universe, gives the limit as its
+#'   number of conditions grows. `NULL`, the default, repeats the G study (see
+#'   Details).
+#' @param cut_score Optional numeric vector of cut scores for
+#'   \eqn{\Phi(\lambda)}, in score units, for a G study by REML or ANOVA
+#'   without `jackknife`.
 #'
 #' @inheritSection d_study_general Coefficients
-#' @inheritSection d_study_general Unbalanced data
 #'
 #' @details
 #' A facet is random when N' is infinite, finite when `n' < N' < Inf`, and
-#' fixed when `n' = N'` is finite. See [d_study_general()] for the formulas
-#' for error SDs, ratios, cut scores, and limits.
+#' fixed when `n' = N'` is finite.
+#'
+#' With `d_sizes = NULL`, the D study has the sample sizes of a balanced
+#' G study, or the numbers of conditions and missing scores of an unbalanced
+#' one, which needs every universe size `Inf` and the G-study design.
+#'
+#' [d_study_general()] gives the formulas for unbalanced data, error SDs,
+#' ratios, cut scores, and limits.
 #'
 #' @returns An object of class `d_study`, a list with the following elements:
 #' \describe{
@@ -699,11 +697,6 @@ print.g_study <- function(x, ..., digits = 7) {
 #'     study with `method = "bayes"`, this table and the tables of components
 #'     give posterior medians, posterior standard deviations, and the bounds
 #'     of the credible intervals, `lower` and `upper`.}
-#'   \item{\code{coefficient_jackknife}}{From a G study with `jackknife`, G and
-#'     Phi with each person deleted.}
-#'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
-#'     `method = "bayes"`, the matrix of posterior draws of `tau`, `delta`,
-#'     `Delta`, `G`, and `Phi`, and the level of the credible intervals.}
 #'   \item{\code{precision_results}}{A data frame with estimates and standard
 #'     errors of the error SDs, the signal-noise ratios, and the
 #'     error-tolerance ratios.}
@@ -715,33 +708,31 @@ print.g_study <- function(x, ..., digits = 7) {
 #'     \code{grand_mean_variance}}{With `cut_score`, a data frame with
 #'     \eqn{E/T(\lambda)} and \eqn{\Phi(\lambda)} for each cut score, the
 #'     grand mean of the G-study scores, and its error variance.}
-#'   \item{\code{single_obs_results}}{A data frame of single-observation
-#'     variance components and standard errors.}
-#'   \item{\code{d_mean_results}}{A data frame of mean-score variance
-#'     components and standard errors, with `divisor` and `delta_weight` for
-#'     the G-study pattern of unbalanced data.}
+#'   \item{\code{single_obs_results}, \code{d_mean_results}}{Data frames of
+#'     single-observation and mean-score variance components and standard
+#'     errors, the second with `divisor` and `delta_weight` for the G-study
+#'     pattern of unbalanced data.}
 #'   \item{\code{error_sources}}{A data frame with the part of each mean-score
 #'     component in `delta` and in `Delta`, without the component of the
 #'     persons.}
-#'   \item{\code{d_variance_component}}{Variance components after recoding
-#'     to the D-study design.}
-#'   \item{\code{single_obs}, \code{d_mean}}{The single-observation and
-#'     mean-score component estimates as one-row matrices.}
-#'   \item{\code{d_variance_component_vcov}, \code{single_obs_vcov},
-#'     \code{d_mean_vcov}}{Covariance matrices for the corresponding component
-#'     estimates, with `NA` for the components that use a G-study component
-#'     without a standard error.}
+#'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
+#'     `method = "bayes"`, the matrix of posterior draws of `tau`, `delta`,
+#'     `Delta`, `G`, and `Phi`, and the level of the credible intervals.}
+#'   \item{\code{se_available}}{Whether every G-study component has a
+#'     standard error. Where one has none, such as a component estimated at
+#'     zero, the standard errors of the quantities that use it are `NA`.}
 #'   \item{Design information}{\code{g_design}, \code{d_design},
 #'     \code{d_nesting}, \code{n_facets}, \code{component_mapping},
 #'     \code{universe_sizes}, \code{d_sizes}, \code{facet_status}, and
 #'     \code{facet_labels}. `d_sizes` is `NULL` for the G-study pattern of
 #'     unbalanced data.}
-#'   \item{\code{se_available}}{Whether every G-study component has a
-#'     standard error. Where one has none, such as a component estimated at
-#'     zero, the standard errors of the quantities that use it are `NA`.}
-#'   \item{\code{general}}{The result of [d_study_general()] from which the
-#'     elements above are taken, with the persons and facets named p, a, and
-#'     b, for [conditional_sem()].}
+#'   \item{Used by other functions}{The components of the tables as vectors
+#'     or one-row matrices with their covariance matrices,
+#'     \code{d_variance_component}, \code{single_obs}, \code{d_mean},
+#'     \code{d_variance_component_vcov}, \code{single_obs_vcov}, and
+#'     \code{d_mean_vcov}; \code{coefficient_jackknife}, G and Phi with each
+#'     person deleted; and \code{general}, the same D study as an object of
+#'     class `d_study_general`.}
 #' }
 #'
 #' @references
@@ -920,7 +911,7 @@ compare_d_studies <- function(g_study_result, universe_sizes, d_sizes,
   names(scenarios)[size_columns] <- facet_names
   other_columns <- setdiff(names(scenarios), c("scenario", facet_names))
   scenarios <- scenarios[c("scenario", facet_names, other_columns)]
-  # The cost is a formula in F1 and F2, placed before the status of each row.
+  # The cost is a formula in F1 and F2.
   if (!is.null(cost)) {
     scenarios$cost <- .scenario_cost(cost, scenarios[facet_names])
     last_columns <- c(
@@ -929,8 +920,7 @@ compare_d_studies <- function(g_study_result, universe_sizes, d_sizes,
     scenarios <- scenarios[c(setdiff(names(scenarios), last_columns), last_columns)]
   }
 
-  # The error sources of each D study that did not fail, with the effects of the
-  # keyword design.
+  # The error sources of each D study with the effects of the keyword design.
   error_sources <- lapply(unique(general$error_sources$scenario), function(scenario) {
     table <- general$error_sources[general$error_sources$scenario == scenario, ]
     return(.rename_effect_table(table, design$effects, g_study_result$facet_columns))

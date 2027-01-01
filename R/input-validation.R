@@ -5,9 +5,8 @@
   return(invisible(NULL))
 }
 
-# A sentence for an error message, naming the names in `given` that match
-# names in `valid` only when case is ignored: "Names are case-sensitive: I is
-# not i." It is empty when there are none.
+# A sentence for an error message, "Names are case-sensitive: I is not i.",
+# empty when no name in `given` differs from one in `valid` only in case.
 .case_note <- function(given, valid) {
   differs_in_case <- !(given %in% valid) & tolower(given) %in% tolower(valid)
   if (!any(differs_in_case)) {
@@ -21,8 +20,7 @@
   ))
 }
 
-# Universe sizes and D-study sample sizes are whole numbers or Inf. A D-study
-# size of Inf gives the limit as the number of conditions grows.
+# Sizes are whole numbers or Inf, the limit as the number of conditions grows.
 .check_size_vector <- function(value, argument_name, facet_names) {
   values <- unlist(value)
 
@@ -52,8 +50,7 @@
   return(values)
 }
 
-# `g_function` is "g_study" or "g_study_general", the function whose result
-# the D-study function takes; it is also the class of that result.
+# `g_function` is "g_study" or "g_study_general", also the class of its result.
 .validate_g_study_result <- function(g_study_result, g_function) {
   if (inherits(g_study_result, g_function)) {
     return(invisible(NULL))

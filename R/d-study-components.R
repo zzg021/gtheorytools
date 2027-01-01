@@ -1,8 +1,5 @@
 # Single-observation components in the universe of generalization (Brennan
-# Eq. 5.4) as weights on the D-study components: each component adds the
-# components that contain all of its facets, each divided by the product of N'
-# over the facets it adds. A component without the object of measurement adds
-# only components without it.
+# Eq. 5.4) as weights on the D-study components.
 .single_obs_weights <- function(effects, universe_sizes, object_of_measurement) {
   result <- matrix(
     0,
@@ -31,11 +28,7 @@
 }
 
 # Multiplier C_A / h_A from the single-observation to the mean-score component
-# (Brennan Eqs. 5.2-5.4). h_A is the product of n' over the facets of A other
-# than the object of measurement, and C_A is the product of (1 - n'/N') over
-# the primary indices of A other than the object of measurement, which is 1
-# for a facet with an infinite universe. With n' = Inf the multiplier is zero:
-# the limit as the number of conditions grows.
+# (Brennan Eqs. 5.2-5.4), zero with n' = Inf.
 .d_mean_multiplier <- function(single_obs, universe_sizes, d_sizes, d_parents,
                                object_of_measurement) {
   component_names <- colnames(single_obs)
@@ -61,25 +54,11 @@
   return(result_multiplier)
 }
 
-# Multipliers for a D study with the G-study pattern of unbalanced data
-# (Brennan 2001, Sec. 7.2), every facet random. With o the object of
-# measurement, the mean score of level o gives the alpha cell c the weight
-# a_oc = n_oc / n_o+, its share of the scores of o.
-#
-# The absolute-error multiplier of sigma^2(alpha) is the mean over the levels
-# of o of sum_c a_oc^2: with persons as o, 1 over the harmonic mean of the
-# n_i:p in i:p (Eqs. 7.18-7.19), 1 / n~_h for h and ph and 1 / n_i+ for i:h
-# and pi:h in p x (i:h) (Eqs. 7.27 and 7.28), and 1 over the harmonic mean of
-# the n_p in p x i with missing scores (Eqs. 7.41-7.42).
-#
-# The relative-error multiplier makes sigma^2(delta) the expected variance of
-# the means of the levels of o less sigma^2(o), the denominator of E rho^2 in
-# Eq. 7.21: sum_o sum_c (a_oc - abar_c)^2 / (n_o - 1), with abar_c the mean of
-# a_oc over all levels of o. Levels of o share no cell of an effect that
-# contains o, so for such an effect it equals the absolute multiplier. For an
-# effect without o it is the absolute multiplier less the mean over pairs of
-# levels of sum_c a_oc a_o'c (Eq. 7.45), and it is zero when every level has
-# the same number of scores in each cell, as in Eq. 7.29.
+# Multipliers for a D study with the G-study pattern of unbalanced data (Brennan
+# 2001, Sec. 7.2). With `share` the part of an object's scores in each cell of
+# an effect, the absolute-error multiplier is the mean over objects of the sum
+# of squared shares. The relative-error multiplier takes the shares less their
+# means over objects, with divisor n_o - 1 (Eqs. 7.21 and 7.45).
 .pattern_multipliers <- function(observed_design, effect_names, object_of_measurement) {
   object_levels <- observed_design[[object_of_measurement]]
   n_objects <- nlevels(object_levels)
@@ -120,11 +99,9 @@
   return(list(absolute = absolute, relative = relative))
 }
 
-# The covariance matrix W V W' of linear combinations of estimates, with the
-# coefficients of one combination in each row of W, `weights`. An estimate
-# without a standard error, such as a variance component at zero, has NA in V,
-# `vcov`. A combination that uses it is NA, and the others keep their
-# covariances.
+# The covariance matrix W V W' of linear combinations of estimates, with W in
+# `weights` and V in `vcov`. A combination that uses an estimate with NA in V is
+# NA.
 .linear_combination_vcov <- function(weights, vcov) {
   not_estimated <- is.na(vcov)
   vcov[not_estimated] <- 0
@@ -143,10 +120,7 @@
   ))
 }
 
-# Standard errors from estimated sampling variances. With unbalanced ANOVA
-# estimates, the estimated covariance of the G-study components can have a
-# negative eigenvalue, so a linear combination of them can have an estimated
-# variance below zero; its standard error is NA, as in the G study.
+# Standard errors from estimated sampling variances, NA for those below zero.
 .standard_errors <- function(variances, labels = names(variances)) {
   negative <- !is.na(variances) & variances < 0
   if (any(negative)) {
@@ -162,8 +136,7 @@
 }
 
 # A table of D-study components from their estimates, a one-row matrix, and
-# their covariance matrix. Each effect has its label and the labels of the
-# G-study components summed into it.
+# their covariance matrix.
 .component_table <- function(estimates, vcov, estimate_column, effect_labels,
                              source_effects) {
   effects <- colnames(estimates)
@@ -180,9 +153,8 @@
   return(result)
 }
 
-# The part of each mean-score component in relative and in absolute error,
-# without the object of measurement. `weights` holds the share of each
-# component in `delta` and `Delta`, the rows named so.
+# The part of each mean-score component in relative and in absolute error.
+# `weights` holds the share of each component in the rows `delta` and `Delta`.
 .error_source_table <- function(d_mean, weights, object_of_measurement, effect_labels) {
   effects <- setdiff(colnames(d_mean), object_of_measurement)
   estimates <- d_mean[1, effects]
@@ -196,13 +168,9 @@
   return(result)
 }
 
-# tau, delta, Delta, G, and Phi from the mean-score components, with the
-# coefficients of each in the components: those of G and Phi are their
-# derivatives, for the delta method. delta_weight gives the share of each
-# component in relative error; by default it is 1 for the components with the
-# object of measurement, other than its own, and 0 for the others.
-# Delta_weight gives the share of each component in absolute error; by
-# default it is 1 for every component but that of the object of measurement.
+# tau, delta, Delta, G, and Phi from the mean-score components, with their
+# derivatives in the components. `delta_weight` and `Delta_weight` give the
+# share of each component in relative and in absolute error.
 .g_coefficient_weights <- function(d_mean, object_of_measurement, delta_weight = NULL,
                                    Delta_weight = NULL) {
   component_names <- colnames(d_mean)
@@ -243,10 +211,8 @@
   ))
 }
 
-# tau, delta, Delta, G, and Phi of each posterior draw of the mean-score
-# components: a matrix with one row per draw. `weights` is that of
-# .g_coefficient_weights(), whose rows for the variances are the same for
-# every draw.
+# tau, delta, Delta, G, and Phi of each posterior draw, a row for each, with the
+# `weights` of .g_coefficient_weights().
 .g_coefficient_draws <- function(d_mean_draws, weights) {
   variances <- d_mean_draws %*% t(weights[c("tau", "delta", "Delta"), , drop = FALSE])
   tau <- variances[, "tau"]
@@ -255,8 +221,7 @@
   return(cbind(variances, G = G, Phi = Phi))
 }
 
-# The table of tau, delta, Delta, G, and Phi, with standard errors from the
-# covariance matrix of the mean-score components.
+# The table of tau, delta, Delta, G, and Phi with standard errors.
 .g_coefficient <- function(coefficients, d_mean_vcov) {
   component_names <- colnames(coefficients$weights)
   vcov <- .linear_combination_vcov(
@@ -276,11 +241,8 @@
   "sigma(delta)", "sigma(Delta)", "S/N(delta)", "S/N(Delta)", "E/T(delta)", "E/T(Delta)"
 )
 
-# The SDs of relative and absolute error, the signal-noise ratios tau / delta
-# and tau / Delta, and the error-tolerance ratios sigma(delta) / sigma(tau)
-# and sigma(Delta) / sigma(tau) (Brennan 2001, Sec. 2.5.1; Kane, 1996): a
-# matrix with a row for each element of `tau`, the estimate or the posterior
-# draws.
+# The error SDs, signal-noise ratios, and error-tolerance ratios (Brennan 2001,
+# Sec. 2.5.1), a row for each element of `tau`.
 .precision_quantities <- function(tau, delta, Delta) {
   result <- cbind(
     sqrt(delta), sqrt(Delta), tau / delta, tau / Delta, sqrt(delta / tau), sqrt(Delta / tau)
@@ -289,11 +251,8 @@
   return(result)
 }
 
-# The table of the error SDs and ratios from the table of tau, delta, Delta,
-# G, and Phi. Each is a function of one of these: sigma of its error variance,
-# and for relative error S/N = G / (1 - G) and E/T = sqrt((1 - G) / G), with
-# Phi for absolute error. Its standard error is that of the error variance or
-# coefficient times the derivative, NA where the derivative is infinite.
+# The table of the error SDs and ratios, with standard errors by the delta
+# method, NA where the derivative is infinite.
 .precision_table <- function(coefficient_results) {
   estimate <- coefficient_results$estimate
   standard_error <- coefficient_results$standard_error
@@ -321,22 +280,16 @@
   ))
 }
 
-# Whether each error SD and ratio has no posterior SD: when tau, delta, or
-# Delta that it uses has none. `without_sd` is that of
-# .coefficients_without_sd().
+# Whether each error SD and ratio has no posterior SD, from that of tau, delta,
+# and Delta.
 .precision_without_sd <- function(without_sd) {
   tau <- without_sd[[1]]
   errors <- without_sd[2:3]
   return(c(errors, tau | errors, tau | errors))
 }
 
-# The weights of the G-study components in sigma^2(X-bar), the error variance
-# of the grand mean of the G-study scores as an estimate of the mean over the
-# population and the universe of generalization (Brennan 2001, Eqs. 2.37 and
-# 4.19). For balanced data, use the closed form in the G-study components,
-# counting the object among the facets. For unbalanced data, with every facet
-# random, the multiplier of an effect is the sum over its cells of their
-# squared shares of the scores.
+# The weights of the G-study components in sigma^2(X-bar), the error variance of
+# the grand mean of the G-study scores (Brennan 2001, Eqs. 2.37 and 4.19).
 .grand_mean_error_weights <- function(g_study_result, universe_sizes,
                                       object_of_measurement) {
   effects <- names(g_study_result$variance_component)
@@ -382,17 +335,10 @@
   return(result)
 }
 
-# The index of dependability Phi(lambda) and the error-tolerance ratio
-# E/T(lambda) for each cut score lambda (Brennan 2001, Eqs. 2.53 and 2.54).
-# The tolerance is tau + (mu - lambda)^2, and (mu - lambda)^2 is estimated by
-# (X-bar - lambda)^2 less the error variance of the grand mean (Eq. 2.55).
-# `tau_weights`, `Delta_weights`, and `mean_weights` give tau, Delta, and
-# that error variance as linear functions of the G-study components.
-#
-# The standard errors are by the delta method in the components and the grand
-# mean. The sampling variance of the grand mean is its error variance, and
-# under normality the grand mean is uncorrelated with the estimated
-# components, which are even functions of the deviations of the scores.
+# Phi(lambda) and E/T(lambda) for each cut score lambda (Brennan 2001,
+# Eqs. 2.53-2.55), with delta-method standard errors in the components and the
+# grand mean. `tau_weights`, `Delta_weights`, and `mean_weights` give tau,
+# Delta, and sigma^2(X-bar) as linear functions of the G-study components.
 .cut_score_table <- function(cut_score, grand_mean, variance_component,
                              variance_component_vcov, tau_weights, Delta_weights,
                              mean_weights) {
@@ -444,16 +390,11 @@
   return(result)
 }
 
-# The number of conditions of a facet at which the error variance that
-# decreases with it equals the rest. With the other sizes as in the D study,
-# an error variance is rest + decreasing / n', where `decreasing` is the sum
-# at n' = 1 of its components that contain the facet. The two parts are equal
-# at n' = decreasing / rest, where the error variance is twice its limit as
-# n' grows. `decreasing` and `rest` hold the parts of delta and of Delta, and
-# `decreasing_weights` and `rest_weights` their coefficients in the
-# estimates, a row for each. `combination_vcov` gives the covariance matrix
-# of linear combinations of the estimates. An error variance with no
-# component outside the facet goes to zero and has no row.
+# The n' of a facet at which the error variance that decreases with it equals
+# the rest: decreasing / rest, both at n' = 1, for delta and for Delta.
+# `decreasing_weights` and `rest_weights` hold their coefficients in the
+# estimates, a row for each, and `combination_vcov` gives the covariance matrix
+# of linear combinations of the estimates.
 .equal_error_rows <- function(facet, decreasing, rest, decreasing_weights, rest_weights,
                               combination_vcov) {
   errors <- c("delta", "Delta")
@@ -468,7 +409,7 @@
   defined <- rest > 0 | decreasing > 0
   estimate[defined] <- decreasing[defined] / rest[defined]
 
-  # The delta method for the ratio, where the rest is above zero.
+  # The delta method for the ratio.
   standard_error <- rep(NA_real_, length(errors))
   positive <- rest > 0
   if (any(positive)) {

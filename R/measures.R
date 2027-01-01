@@ -43,10 +43,8 @@
   return(result)
 }
 
-# Facet measures from posterior draws: the medians, SDs, and credible
-# intervals of the random main effects, and of the logits of each level of a
-# fixed facet less their mean. `observed_design` holds the levels of the data
-# in the rows of the fit, and `fixed_part` is that of .fixed_part_draws().
+# Facet measures from posterior draws. `observed_design` holds the levels of the
+# data in the rows of the fit, and `fixed_part` is that of .fixed_part_draws().
 .posterior_measures <- function(fit, design, fixed_facets, observed_design,
                                 fixed_part, level) {
   effect_draws <- brms::ranef(fit, summary = FALSE)
@@ -54,8 +52,7 @@
   for (effect in .main_effects(design)) {
     term <- design$lmer_terms[[effect]]
     draws <- effect_draws[[term]][, , "Intercept"]
-    # brms names a level by joining the levels of its facets in the fit with
-    # "_"; the measures name it by the levels in the data, joined with ":".
+    # brms joins the levels of the facets with "_", and the measures with ":".
     facets <- strsplit(term, ":", fixed = TRUE)[[1]]
     fitted_names <- do.call(paste, c(unname(as.list(fit$data[facets])), sep = "_"))
     data_facets <- names(design$model_names)[match(facets, design$model_names)]
@@ -86,19 +83,16 @@
   return(result)
 }
 
-# The weights of the cells of the fixed facets in the measures of one of
-# them: row l averages the cells of level l and subtracts the mean of all
-# cells. `cell_levels` holds the level of that facet in each cell.
+# The weights of the cells of the fixed facets in the measures of one of them:
+# row l averages the cells of level l and subtracts the mean of all cells.
 .fixed_cell_weights <- function(cell_levels) {
   result <- outer(levels(cell_levels), as.character(cell_levels), `==`)
   return(result / rowSums(result) - 1 / length(cell_levels))
 }
 
 # The conditional modes of the random terms in `main_terms` of a glmmTMB fit,
-# with their conditional SDs given the model parameters: the roots of the
-# diagonal of the inverse Hessian of the negative joint log density in the
-# random effects, at their modes. For REML, omit the integrated grand mean
-# from this Hessian to condition on its fitted value.
+# with their SDs from the inverse Hessian of the joint log density in the random
+# effects. For REML this Hessian leaves out the grand mean.
 .tmb_conditional_modes <- function(fit, main_terms) {
   modes <- as.data.frame(glmmTMB::ranef(fit, condVar = FALSE))
   hessian <- fit$obj$env$spHess(par = fit$fit$parfull, random = TRUE)
@@ -107,7 +101,7 @@
   cholesky <- Matrix::Cholesky(hessian, LDL = FALSE)
   main_rows <- which(modes$grpvar %in% main_terms)
   conditional_var <- numeric(length(main_rows))
-  # Reuse the factorization and limit memory to 100 inverse columns at a time.
+  # Limit memory to 100 inverse columns at a time.
   for (first in seq.int(1L, length(main_rows), by = 100L)) {
     columns <- seq.int(first, min(first + 99L, length(main_rows)))
     selector <- Matrix::sparseMatrix(
@@ -126,16 +120,15 @@
   return(result)
 }
 
-# The measures of the facets fixed in the G study. Each is a linear
-# combination L beta of the fixed effects, with covariance L V L'.
+# The measures L beta of the facets fixed in the G study, with covariance L V
+# L'.
 .fixed_facet_measures <- function(fit, design, fixed_facets) {
   fixed_columns <- unname(design$model_names[fixed_facets])
   fixed_data <- model.frame(fit)[fixed_columns]
   first_in_cell <- !duplicated(fixed_data)
   cells <- fixed_data[first_in_cell, , drop = FALSE]
   if (inherits(fit, "glmmTMB")) {
-    # The intercept of the cumulative logit model is zero, with the location
-    # in the thresholds.
+    # The location of the cumulative logit model is in the thresholds.
     beta <- glmmTMB::fixef(fit)$cond
     beta <- beta[names(beta) != "(Intercept)"]
     beta_vcov <- vcov(fit)$cond[names(beta), names(beta), drop = FALSE]

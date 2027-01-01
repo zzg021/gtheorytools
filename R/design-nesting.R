@@ -1,8 +1,7 @@
 # A design is its nesting relation: for each facet, the facets it is nested
 # within, transitively closed. Facets not related by nesting are crossed.
 
-# Design strings for the design keywords of g_study(), written with the
-# symbols of Brennan's (2001) data sets.
+# Design strings for the design keywords of g_study().
 .design_keyword_strings <- c(
   crossed = "p x i",
   nested = "i:p",
@@ -11,14 +10,9 @@
   fully_nested = "r:t:p"
 )
 
-# Read a design string such as "p x (r:t)": one-letter facet symbols, "x" or
-# "X" for crossing, ":" for nesting, and parentheses. In A:B every facet of A
-# is nested within every facet of B, and the chain A:B:C also nests B within
-# C. A symbol may appear more than once, as b in "p x (a:b) x (c:d:b)"; every
-# appearance is the same facet. Symbols are letters other than x and X, and
-# their case is kept, so p and P are different facets. Returns the facets in
-# order of first appearance, their nesting relation, and the string with
-# " x " between crossed terms.
+# Read a design string such as "p x (r:t)" into its facets, in order of first
+# appearance, their nesting relation, and the string with " x " between crossed
+# terms.
 .parse_design <- function(design, argument_name) {
   .check_single_string(design, argument_name)
   if (design %in% names(.design_keyword_strings)) {
@@ -137,15 +131,13 @@
   ))
 }
 
-# The nesting indices of an effect are the facets its members are nested
-# within; the other facets are its primary indices (Brennan 2001, p. 62).
+# The members within which no other member is nested (Brennan 2001, p. 62).
 .primary_indices <- function(members, parents) {
   return(setdiff(members, unlist(parents[members])))
 }
 
-# A primary index is at level 0, and a nesting index one level above the
-# highest member nested within it: in ac:d:b, d is at level 1 and b at
-# level 2, through c:d:b.
+# A primary index is at level 0, and a nesting index one level above the highest
+# member nested within it: in ac:d:b, d is at level 1 and b at level 2.
 .nesting_levels <- function(members, parents) {
   level <- integer(length(members))
   names(level) <- members
@@ -164,9 +156,8 @@
   return(level)
 }
 
-# Brennan's (2001, pp. 61-62) name of an effect: its primary indices, then
-# its nesting indices of each level after a colon, each level in the order of
-# the facets (pr:t, ac:d:b).
+# The name of an effect (Brennan 2001, pp. 61-62): its primary indices, then its
+# nesting indices of each level after a colon (pr:t, ac:d:b).
 .effect_name <- function(members, parents) {
   level <- .nesting_levels(members, parents)
   ordered <- names(parents)[names(parents) %in% members]
@@ -179,9 +170,8 @@
 }
 
 # The effects of a design are the sets of facets that contain the parents of
-# each member (Brennan 2001, pp. 61-62). They are ordered as in Brennan's
-# tables: by number of primary indices, then by number of facets, with the
-# residual, which contains every facet, last.
+# each member (Brennan 2001, pp. 61-62), ordered by number of primary indices,
+# then by number of facets, with the residual last.
 .design_effects <- function(parents) {
   facets <- names(parents)
   result <- list()

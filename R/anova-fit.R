@@ -13,15 +13,8 @@
 }
 
 # Degrees of freedom, T terms, sums of squares, and mean squares of each effect
-# (Brennan 2001, Sec. 7.1.1). T(alpha) sums, over the alpha cells, the squared
-# total of the scores in the cell divided by their number (Eq. 7.1). SS(alpha)
-# is T(alpha) less T(mu) and the sums of squares of the effects whose facets
-# are among those of alpha, and df(alpha) is the number of alpha cells less one
-# and the df of those effects. For balanced data these are the usual sums of
-# squares (Eq. 3.11); otherwise they are the analogous sums of squares of
-# Henderson's Method 1. The T terms are computed from scores centered at the
-# grand mean, which lowers each by n+ times the squared grand mean and leaves
-# the sums of squares unchanged.
+# (Brennan 2001, Sec. 7.1.1). The T terms come from scores centered at the grand
+# mean, which leaves the sums of squares unchanged.
 .anova_table <- function(dat, effect_names) {
   facet_sets <- lapply(effect_names, .parse_effect)
   names(facet_sets) <- effect_names
@@ -56,8 +49,7 @@
   return(result)
 }
 
-# Every effect needs positive degrees of freedom. With missing scores an
-# interaction can have none, as when persons share no conditions.
+# Every effect needs positive degrees of freedom.
 .check_anova_df <- function(anova_table, effect_labels) {
   no_df <- anova_table$df < 1
   if (any(no_df)) {
@@ -71,9 +63,7 @@
   return(invisible(NULL))
 }
 
-# Coefficients of the T terms, the mean first, in each sum of squares:
-# SS(alpha) is T(alpha) less T(mu) and the sums of squares of the effects
-# whose facets are among those of alpha.
+# Coefficients of the T terms, the mean first, in each sum of squares.
 .ss_weights <- function(effect_names) {
   facet_sets <- lapply(effect_names, .parse_effect)
   names(facet_sets) <- effect_names
@@ -92,10 +82,7 @@
 }
 
 # Coefficient of sigma^2(beta) in the expected T term of alpha (Brennan 2001,
-# Eq. 7.3): for each alpha cell, the squared numbers of scores in the cells of
-# the facets of alpha and beta together, summed and divided by the number of
-# scores in the alpha cell, then summed over the alpha cells. alpha = mu has a
-# single cell holding all scores.
+# Eq. 7.3).
 .expected_t_coefficient <- function(dat, alpha_facets, beta_facets) {
   joint_cells <- .cell_index(dat[union(alpha_facets, beta_facets)])
   n_joint_cells <- max(joint_cells)
@@ -112,11 +99,7 @@
 }
 
 # Expected mean squares: row alpha and column beta give the coefficient of
-# sigma^2(beta) in E[MS(alpha)]. The expected sums of squares follow from the
-# expected T terms as the sums of squares follow from the T terms, and the
-# coefficient of mu^2, n+ in every T term, cancels. For balanced data the
-# coefficient is the number of scores in each beta cell when beta contains the
-# facets of alpha, and zero otherwise (Eq. 3.24).
+# sigma^2(beta) in E[MS(alpha)].
 .ems_coefficients <- function(dat, effect_names, df) {
   facet_sets <- lapply(effect_names, .parse_effect)
   names(facet_sets) <- effect_names
@@ -148,8 +131,7 @@
   return(result)
 }
 
-# An estimate whose estimated sampling variance is below zero has an NA
-# standard error and NA covariances with the other estimates.
+# NA for an estimated sampling variance below zero and its covariances.
 .na_negative_variances <- function(vcov, labels) {
   negative <- !is.na(diag(vcov)) & diag(vcov) < 0
   if (any(negative)) {
@@ -165,15 +147,9 @@
   return(vcov)
 }
 
-# Random-effects variance components solve E[MS] = MS (Brennan 2001, Eq. 3.25),
-# so each estimate is a linear combination of mean squares. For balanced data
-# the mean squares are independent under normality, and the covariance of the
-# estimates uses 2 MS^2 / (df + 2) as the variance of each mean square
-# (Eq. 6.1). For unbalanced data the analogous mean squares are correlated, and
-# the covariance is estimated from all of them together. An estimated
-# sampling variance below zero gives that component an NA standard error.
-# For a plan, use the assumed components and 2 EMS^2 / df. Keep supplied
-# components as given to avoid rounding a zero to a small positive value.
+# Variance components from the expected mean squares (Brennan 2001, Eq. 3.25)
+# and their covariance (Eq. 6.1 for balanced data). `supplied` components are
+# kept as given; with `assumed` they are parameter values.
 .anova_components <- function(anova_table, ems_coefficients, dat, balanced, effect_labels,
                               supplied = NULL, assumed = FALSE) {
   effects <- anova_table$effect
@@ -202,8 +178,7 @@
   return(list(vc = vc, se = se, vcov = vcov))
 }
 
-# The expected mean squares written out, as in GENOVA's output, with the
-# coefficients rounded to three decimals.
+# The expected mean squares written out, with coefficients to three decimals.
 .print_expected_mean_squares <- function(ems_coefficients, effect_labels) {
   effects <- rownames(ems_coefficients)
   left_sides <- format(paste0("E[MS(", effect_labels[effects], ")]"))

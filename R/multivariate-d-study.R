@@ -1,9 +1,4 @@
-# Multivariate D study (Brennan 2001, Ch. 10). Each element of the matrices
-# of universe-score, relative-error, and absolute-error components is a
-# G-study component times its univariate D-study multiplier: a variance uses
-# the sizes of its variable in the design of that variable, and a covariance
-# the sizes of the linked facets in their design. A covariance component of
-# an effect that is nested within v in the D study drops out.
+# Multivariate D study (Brennan 2001, Ch. 10).
 
 # A row of a matrix as a vector named by the columns.
 .matrix_row <- function(values, row) {
@@ -12,9 +7,9 @@
   return(result)
 }
 
-# Sizes of a D study of variables as a matrix with a row for each variable.
-# Each facet has one number or, when it is nested within v in the D study, a
-# number for each variable, named by the levels of v.
+# Sizes of a D study as a matrix with a row for each variable. A facet nested
+# within v in the D study can have a number for each variable, named by the
+# levels of v.
 .variable_sizes <- function(sizes, argument_name, facet_names, independent_facets,
                             variable_levels, variable_facet) {
   sizes <- as.list(sizes)
@@ -57,9 +52,8 @@
   return(result)
 }
 
-# The weights of the variables in the composite. By default they are
-# proportional to `n_conditions`, the number of conditions of each variable
-# in the D study (Brennan 2001, Sec. 9.1).
+# The weights of the variables in the composite, by default proportional to
+# their numbers of conditions (Brennan 2001, Sec. 9.1).
 .composite_weights <- function(weights, n_conditions, variable_levels) {
   if (is.null(weights)) {
     result <- n_conditions / sum(n_conditions)
@@ -85,10 +79,8 @@
   return(weights)
 }
 
-# The mean-score components of a D-study design as linear combinations of
-# the components of the G-study effects: recoding to the D-study design, the
-# single-observation components of the universe of generalization, and the
-# multiplier of each mean-score component.
+# The mean-score components of a D-study design as linear combinations of the
+# components of the G-study effects.
 .d_mean_map <- function(g_effects, d_parents, universe_sizes, d_sizes,
                         object_of_measurement) {
   sources <- .target_component_sources(g_effects, d_parents, character(0))
@@ -109,12 +101,8 @@
   return(list(map = result, sources = sources))
 }
 
-# Estimated covariance matrix of linear combinations of the G-study
-# estimates, with the coefficients of one combination in each row of
-# `weights`. For balanced data with method = "anova" the combinations are
-# written in the mean squares and mean products. Otherwise they use the
-# covariance matrix of the estimates, and a combination that uses an NA entry
-# is NA.
+# Estimated covariance matrix of linear combinations of the G-study estimates,
+# with the coefficients of one combination in each row of `weights`.
 .combination_vcov <- function(g_study_result, weights) {
   if (!is.null(g_study_result$statistics)) {
     result <- .mean_product_covariance(
@@ -125,9 +113,9 @@
   return(.linear_combination_vcov(weights, g_study_result$estimate_vcov))
 }
 
-# The table of tau, delta, Delta, G, and Phi from mean-score components, a
-# one-row matrix. Row r of `component_weights` holds the coefficients of
-# component r in the G-study estimates.
+# The table of tau, delta, Delta, G, and Phi from mean-score components. Row r
+# of `component_weights` holds the coefficients of component r in the G-study
+# estimates.
 .multivariate_coefficients <- function(d_mean, object_of_measurement, component_weights,
                                        g_study_result, label, delta_weight,
                                        Delta_weight = NULL) {
@@ -145,8 +133,8 @@
   return(result)
 }
 
-# The D-study design of a G study with variables: the facets of each
-# variable, those nested within v in the D study, and those linked.
+# The D-study design: the facets of each variable, those nested within v, and
+# those linked.
 .multivariate_d_design <- function(g_study_result, object_of_measurement, d_design) {
   variable <- g_study_result$variable_facet
   design <- .resolve_d_study_design(g_study_result, object_of_measurement, d_design)
@@ -181,20 +169,11 @@
   return(result)
 }
 
-# Multipliers of the covariance components of two variables in a D study
-# that repeats the G-study pattern of unbalanced data, over the levels of
-# the object of measurement o with scores on both variables. With a_oc(v)
-# the share of the scores of o on variable v that are in the alpha cell c,
-# the mean score of o on v has the error sum_c a_oc(v) nu_c(v), so the
-# absolute-error multiplier of sigma_vv'(alpha) is the mean over o of
-# sum_c a_oc(v) a_oc(v'): in p x (i:h), 1 over Brennan's (2001) Eq. 11.47.
-# The relative-error multiplier makes the covariance of relative errors the
-# expected covariance of the mean scores less sigma_vv'(o):
-# sum_o sum_c (a_oc(v) - abar_c(v)) (a_oc(v') - abar_c(v')) / (n_o - 1) for
-# an effect without o, and the absolute multiplier for an effect with o.
-#
-# `observed` holds the facet columns of the scores of every variable, and
-# `rows_first` and `rows_second` the rows of the two variables.
+# Multipliers of the covariance components of two variables for the G-study
+# pattern of unbalanced data (Brennan 2001, Eq. 11.47): those of
+# .pattern_multipliers() with products of the shares of the two variables, over
+# the objects with scores on both. `observed` holds the facet columns of all
+# scores, and `rows_first` and `rows_second` the rows of the two variables.
 .pattern_pair_multipliers <- function(observed, rows_first, rows_second, effect_names,
                                       object_of_measurement) {
   object <- as.integer(observed[[object_of_measurement]])
@@ -222,10 +201,9 @@
     absolute[[effect]] <- products / n_objects
     relative[[effect]] <- absolute[[effect]]
     if (!(object_of_measurement %in% facets)) {
-      # A variable with the same shares for every object has centered shares
-      # of zero, so the multiplier is zero. Setting it exactly keeps the
-      # component, whose sampling variance may be NA, out of the standard
-      # error of relative error.
+      # Exactly zero when a variable has the same shares for every object, so
+      # that an NA sampling variance of the component leaves relative error its
+      # standard error.
       constant_pattern <- vapply(shares, function(share) {
         first_row <- share[rep(1L, n_objects), , drop = FALSE]
         return(Matrix::nnzero(share - first_row) == 0)
@@ -241,11 +219,9 @@
   return(list(absolute = absolute, relative = relative))
 }
 
-# The multipliers of every estimate in the D study that repeats the G-study
-# pattern: those of the univariate study of each variable for its variance
-# components, and those of each pair of variables for their covariance
-# components. `n_conditions` is the number of distinct conditions of the
-# facets nested within v for each variable, and 1 when there are none.
+# The multipliers of every estimate for the G-study pattern. `n_conditions` is
+# the number of distinct conditions of the facets nested within v for each
+# variable, and 1 when there are none.
 .pattern_element_multipliers <- function(g_study_result, object_of_measurement) {
   variable <- g_study_result$variable_facet
   variable_levels <- g_study_result$variable_levels
@@ -292,10 +268,9 @@
   return(list(absolute = absolute, relative = relative, n_conditions = n_conditions))
 }
 
-# Composites of the variances and covariances of each effect and of their
-# parts in relative error, a row for each set of estimates. A composite below
-# zero is set to zero. An effect nested within v has variances only, so its
-# part in relative error is at most its composite.
+# Composites of each effect and their parts in relative error, a row for each
+# set of estimates, set to zero when below zero. The part of an effect nested
+# within v is at most its composite.
 .bounded_composites <- function(composites, nested_effects) {
   result <- pmax(composites, 0)
   nested_relative <- paste(nested_effects, "(relative)", recycle0 = TRUE)
@@ -303,8 +278,8 @@
   return(result)
 }
 
-# The D study of a G study with variables. Without d_sizes, a G study of
-# unbalanced data gives the D study that repeats its pattern of scores.
+# The D study of a G study with variables. Without d_sizes, unbalanced data
+# repeat the G-study pattern.
 .multivariate_d_study <- function(g_study_result, object_of_measurement, universe_sizes,
                                   d_sizes, d_design, weights, comparison = FALSE) {
   variable <- g_study_result$variable_facet
@@ -329,8 +304,7 @@
   pattern <- is.null(d_sizes) && !g_study_result$balanced
 
   if (pattern) {
-    # The G-study pattern: each estimate has a multiplier for absolute error
-    # and a share of it in relative error.
+    # The G-study pattern.
     .check_pattern_d_study(design, universe_values)
     d_values <- NULL
     multipliers <- .pattern_element_multipliers(g_study_result, object_of_measurement)
@@ -354,9 +328,8 @@
       )
     }
 
-    # The sizes of each variable are checked as those of a univariate D
-    # study. A warning about a linked facet is the same for every variable
-    # and is given once.
+    # A warning about a linked facet, the same for every variable, is given
+    # once.
     g_within_parents <- lapply(design$g_parents[within_facets], setdiff, variable)
     d_within_parents <- lapply(design$d_parents[within_facets], setdiff, variable)
     d_within_design <- list(
@@ -402,10 +375,9 @@
     }
     weights <- .composite_weights(weights, n_conditions, variable_levels)
 
-    # The mean-score matrices at the sizes in `sizes`, a row for each
-    # variable. Variances: the D study of each variable. Covariances: the
-    # D study of the linked facets, from the G-study effects whose facets stay
-    # linked. Each element is a linear combination of the G-study estimates.
+    # The mean-score matrices at the sizes in `sizes`, a row for each variable:
+    # variances from the D study of each variable, and covariances from that of
+    # the linked facets.
     linked_sizes <- setdiff(linked_facets, object_of_measurement)
     mean_score_maps <- function(sizes) {
       variance_maps <- lapply(variable_levels, function(level) {
@@ -475,8 +447,7 @@
   }
   effect_labels <- vapply(d_effects, .effect_label, character(1), facet_columns = facet_columns)
 
-  # Variances below zero are set to zero in the G study; the covariances and
-  # the standard errors are those of the estimates as computed.
+  # Variances below zero are set to zero, as in the G study.
   estimates <- g_study_result$estimates
   is_variance <- g_study_result$estimate_index$j == g_study_result$estimate_index$k
   reported_estimates <- estimates
@@ -494,8 +465,8 @@
     d_mean_se_matrices[[effect]] <- .element_matrix(effect, index, element_se, variable_levels)
   }
 
-  # Universe score: the object of measurement. Absolute error: every other
-  # effect. Relative error: the share of each of those effects in it.
+  # The share of each effect in universe score, relative error, and absolute
+  # error.
   is_object <- index$effect == object_of_measurement
   quantity_shares <- list(
     tau = as.numeric(is_object),
@@ -527,7 +498,7 @@
     )
   }
 
-  # Each variable: the coefficients of its univariate D study.
+  # Each variable, from its univariate D study.
   variable_results <- list()
   for (j in seq_len(n_variables)) {
     variance_keys <- .element_key(d_effects, j, j)
@@ -542,8 +513,7 @@
   }
   variable_results <- do.call(rbind, variable_results)
 
-  # Each composite and its part in relative error use the estimates as
-  # computed.
+  # Composites use the estimates as computed.
   composite_weights <- matrix(
     0, length(d_effects), length(keys), dimnames = list(d_effects, keys)
   )
@@ -604,9 +574,7 @@
     composite_estimate_weights
 
   # The sizes of equal error of the composite (see .equal_error_rows()), for
-  # each facet with an infinite universe of generalization and one size for
-  # every variable. The components that contain a facet are those of the
-  # D study with n' = 1 of that facet.
+  # each facet with an infinite universe and one size for every variable.
   equal_error_results <- NULL
   equal_error_maps <- list()
   error_rows <- list(delta = rownames(relative_weights), Delta = error_effects)
@@ -636,8 +604,7 @@
       if (all(contains)) {
         next
       }
-      # For finite n', multiply the affected rows by n' to recover their
-      # weights at one condition. Only a limit loses this information.
+      # Weights at n' = 1: for a finite n', the rows with the facet times n'.
       n <- d_values[1, facet]
       if (is.finite(n)) {
         weights_one <- composite_estimate_weights
@@ -734,8 +701,7 @@
     return(result)
   }
 
-  # From a Bayesian G study, each quantity is computed for every draw, with
-  # the D study of the ANOVA estimates beside it.
+  # Each quantity for every draw, beside the D study of the ANOVA estimates.
   maps <- list(
     index = index,
     element_weights = element_weights,

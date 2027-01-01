@@ -1,11 +1,7 @@
-# The variance components of the scores of each level of the object of
-# measurement, such as a person: the G study of a person's own scores, with
-# the design without p (Brennan, 2001, Sec. 5.4.2). They solve the expected
-# mean square equations, written in sums of squares, as in .anova_table() and
-# .ems_coefficients(), with every sum taken within a person. With `y`, squares
-# are replaced by cross products of the scores and `y`, which gives covariance
-# components. The components of a person without degrees of freedom for every
-# effect are NA.
+# The variance components of the scores within each level of the object of
+# measurement, such as a person (Brennan 2001, Sec. 5.4.2), NA without degrees
+# of freedom for every effect. With `y`, cross products of the scores and `y`
+# give covariance components.
 .within_object_components <- function(observed_design, object, facet_sets, x, y = x) {
   effects <- names(facet_sets)
   n_effects <- length(effects)
@@ -16,9 +12,8 @@
   x <- x - (rowsum(x, object_index) / n_scores)[object_index]
   y <- y - (rowsum(y, object_index) / n_scores)[object_index]
 
-  # The cells of a set of facets within each person: the cell of each score,
-  # the numbers of scores in the cells, the first score of each cell, and the
-  # person of each cell.
+  # The cells of a set of facets within each person, with the number of scores,
+  # the first score, and the person of each cell.
   within_cells <- function(facets) {
     cell <- .cell_index(observed_design[c(object, facets)])
     counts <- tabulate(cell, nbins = max(cell))
@@ -28,9 +23,8 @@
       object = object_index[first_score]
     ))
   }
-  # Coefficient of sigma^2(beta) in the expected T term of alpha for each
-  # person (Brennan, 2001, Eq. 7.3), with `joint_cells` those of alpha and beta
-  # together.
+  # Coefficient of sigma^2(beta) in the expected T term of alpha for each person
+  # (Brennan 2001, Eq. 7.3).
   expected_t <- function(joint_cells, alpha_cells) {
     alpha_counts <- alpha_cells$counts[alpha_cells$cell[joint_cells$first_score]]
     return(as.vector(rowsum(joint_cells$counts^2 / alpha_counts, joint_cells$object)))
@@ -71,11 +65,10 @@
   return(result)
 }
 
-# The multiplier of each within-person component in the error variance of
-# the person's mean score, one row for each person. With d_sizes, those of a D
-# study of the within-person design. For the G-study pattern of unbalanced
-# data, the sum over the person's cells of their squared shares of the
-# person's scores (Brennan, 2001, Eq. 7.30).
+# The multiplier of each within-person component in the error variance of the
+# person's mean score, a row for each person: those of the D study or, for the
+# G-study pattern, the sums of squared shares of the person's scores (Brennan
+# 2001, Eq. 7.30).
 .within_object_multipliers <- function(d_study_result, facet_sets) {
   object <- d_study_result$object_of_measurement
   observed_design <- d_study_result$observed_design
@@ -108,13 +101,10 @@
 }
 
 # How relative error variance is estimated:
-# "absolute": every facet is nested within the object of measurement in the D
-#   study, so relative error is absolute error.
-# "covariance": every facet is crossed with the object of measurement, and
-#   every level of it has a score in every cell of the facets.
+# "absolute": every facet is nested within the object of measurement.
+# "covariance": every facet is crossed with it, and every cell has a score.
 # "constant": other D studies, by Brennan's (2001) Eq. 5.43.
-# "none": the D study repeats a pattern in which the levels of the object of
-#   measurement have different shares of the conditions they have in common.
+# "none": a pattern in which objects have different shares of common conditions.
 .relative_estimator <- function(d_study_result) {
   object <- d_study_result$object_of_measurement
   facets <- setdiff(names(d_study_result$d_parents), object)
@@ -143,8 +133,8 @@
   return("constant")
 }
 
-# The ANOVA estimates of the G-study design from the scores of all persons,
-# as computed, with those below zero kept.
+# The ANOVA estimates from the scores of all persons, with those below zero
+# kept.
 .anova_estimates <- function(observed_design, scores, effect_names) {
   dat <- data.frame(observed_design, score = scores)
   anova <- .anova_table(dat, effect_names)
@@ -155,11 +145,8 @@
   return(result)
 }
 
-# The part of absolute error that is the same for every person,
-# sigma^2(Delta) - sigma^2(delta) of the D study from the ANOVA estimates as
-# computed: the components of the effects that are not nested within the
-# object of measurement in the D study, with their multipliers in the error
-# variance of a person's mean score.
+# sigma^2(Delta) - sigma^2(delta) of the D study from the ANOVA estimates, the
+# part of absolute error that is the same for every person.
 .common_error_variance <- function(d_study_result, facet_sets, multipliers) {
   object <- d_study_result$object_of_measurement
   estimates <- .anova_estimates(
@@ -179,19 +166,15 @@
   return(result)
 }
 
-# Relative error variances from the absolute ones. `covariance` is the
-# estimated covariance of the errors in a person's mean score and in the mean
-# score of all persons. The coefficients are those of Brennan's (1998) Eq. 71
-# for p x (I:H), which give an unbiased estimate for a person in a random
-# sample of persons in any balanced design. The mean over persons is the
-# overall relative error variance.
+# Relative error variances in the form of Brennan's (1998) Eq. 71. `covariance`
+# is that of the errors in a person's mean score and in the mean score of all
+# persons.
 .relative_error_variance <- function(absolute, common, covariance, n_objects) {
   result <- n_objects / (n_objects - 2) * (absolute + common - 2 * covariance)
   return(result)
 }
 
-# Error variances within rounding error of zero, relative to the variance of
-# the scores, set to zero.
+# Set error variances within rounding error of zero to zero.
 .round_to_zero <- function(variances, score_variance) {
   variances[!is.na(variances) & abs(variances) < 1e-10 * score_variance] <- 0
   return(variances)
@@ -205,9 +188,8 @@
   return(result)
 }
 
-# The coefficients of the quadratic in the mean score fitted to the error
-# variances of all persons with an estimate, those below zero included; NA
-# with fewer than three different mean scores.
+# The quadratic in the mean score fitted to the error variances, NA with fewer
+# than three different mean scores.
 .quadratic_fit <- function(variances, mean_scores) {
   usable <- !is.na(variances)
   result <- c(intercept = NA_real_, linear = NA_real_, quadratic = NA_real_)
@@ -264,9 +246,7 @@
 #'
 #' * With every facet crossed with persons and complete data, it uses the
 #'   covariance of the person's scores with the means of the conditions over
-#'   persons. The estimator is Brennan's (1998) Eq. 71 for p x (I:H), applied
-#'   to the components of any such design. For p x i with many persons it is
-#'   Eq. 5.36 in Brennan (2001).
+#'   persons, as in Brennan's (1998) Eq. 71 for p x (I:H).
 #' * With every facet nested within persons, relative error is absolute error.
 #' * Otherwise, as in (i:p) x o or with missing scores, it is
 #'   \eqn{\hat\sigma^2(\Delta_p) - [\hat\sigma^2(\Delta) -
@@ -277,19 +257,14 @@
 #'   conditions of a facet they share, as in p x i with missing scores.
 #'
 #' **Estimates below zero.** The components of one person rest on few scores
-#' and can be below zero. They are kept as computed, and
-#' \eqn{\hat\sigma^2(\Delta) - \hat\sigma^2(\delta)}{sigma^2(Delta) -
-#' sigma^2(delta)} is taken from the ANOVA estimates of all persons as
-#' computed. For balanced data, the means over persons are then the overall
-#' error variances of the ANOVA estimates as computed. A person whose error
+#' and can be below zero. They are kept as computed, and a person whose error
 #' variance is below zero has an `NA` SEM. A person needs at least two
 #' conditions of each facet.
 #'
 #' **Fitted SEMs.** The estimates for single persons vary a great deal from
 #' sample to sample. Brennan (1998, 2001) therefore fits a quadratic in the mean
 #' score to the error variances. The fitted SEMs are the square roots of its
-#' values, `NA` where the quadratic is below zero. Persons with the same mean
-#' score have the same fitted SEM.
+#' values, `NA` where the quadratic is below zero.
 #'
 #' With `method = "bayes"` in the G study, the results have no credible
 #' intervals: the model has the same error variances for every person.
@@ -397,8 +372,7 @@ conditional_sem <- function(d_study_result) {
     )
   }
 
-  # The effects of the within-person design, the G-study design without the
-  # object of measurement.
+  # The effects of the G-study design without the object of measurement.
   object <- general$object_of_measurement
   observed_design <- general$observed_design
   scores <- general$scores

@@ -24,9 +24,8 @@ G study may be omitted.}
 \code{universe_sizes}, with \verb{1 <= n' <= N'}. For a nested facet, n' is the
 number of conditions in each level of the facets it is nested within.
 \code{Inf}, for a facet with an infinite universe, gives the limit as its
-number of conditions grows.
-\code{NULL}, the default, repeats the G study: its sample sizes for balanced
-data, and its pattern of scores for unbalanced data (see Unbalanced data).}
+number of conditions grows. \code{NULL}, the default, repeats the G study (see
+Details).}
 
 \item{d_design}{The D-study design, one of the \code{design} values of
 \code{\link[=g_study]{g_study()}}. Defaults to the G-study design and may be more nested.}
@@ -36,9 +35,8 @@ G study is recoded to a nested design. It is \code{"F2:F1"} for a nested
 G study.}
 
 \item{cut_score}{Optional numeric vector of cut scores for
-\eqn{\Phi(\lambda)}, in score units. Use a univariate G study of
-observed scores fitted by REML or ANOVA without \code{jackknife}, or supply
-\code{grand_mean} in \code{\link[=g_study_from_summary]{g_study_from_summary()}}.}
+\eqn{\Phi(\lambda)}, in score units, for a G study by REML or ANOVA
+without \code{jackknife}.}
 }
 \value{
 An object of class \code{d_study}, a list with the following elements:
@@ -48,11 +46,6 @@ standard errors for \code{tau}, \code{delta}, \code{Delta}, \code{G}, and \code{
 study with \code{method = "bayes"}, this table and the tables of components
 give posterior medians, posterior standard deviations, and the bounds
 of the credible intervals, \code{lower} and \code{upper}.}
-\item{\code{coefficient_jackknife}}{From a G study with \code{jackknife}, G and
-Phi with each person deleted.}
-\item{\code{coefficient_draws}, \code{level}}{From a G study with
-\code{method = "bayes"}, the matrix of posterior draws of \code{tau}, \code{delta},
-\code{Delta}, \code{G}, and \code{Phi}, and the level of the credible intervals.}
 \item{\code{precision_results}}{A data frame with estimates and standard
 errors of the error SDs, the signal-noise ratios, and the
 error-tolerance ratios.}
@@ -64,33 +57,31 @@ standard errors.}
 \code{grand_mean_variance}}{With \code{cut_score}, a data frame with
 \eqn{E/T(\lambda)} and \eqn{\Phi(\lambda)} for each cut score, the
 grand mean of the G-study scores, and its error variance.}
-\item{\code{single_obs_results}}{A data frame of single-observation
-variance components and standard errors.}
-\item{\code{d_mean_results}}{A data frame of mean-score variance
-components and standard errors, with \code{divisor} and \code{delta_weight} for
-the G-study pattern of unbalanced data.}
+\item{\code{single_obs_results}, \code{d_mean_results}}{Data frames of
+single-observation and mean-score variance components and standard
+errors, the second with \code{divisor} and \code{delta_weight} for the G-study
+pattern of unbalanced data.}
 \item{\code{error_sources}}{A data frame with the part of each mean-score
 component in \code{delta} and in \code{Delta}, without the component of the
 persons.}
-\item{\code{d_variance_component}}{Variance components after recoding
-to the D-study design.}
-\item{\code{single_obs}, \code{d_mean}}{The single-observation and
-mean-score component estimates as one-row matrices.}
-\item{\code{d_variance_component_vcov}, \code{single_obs_vcov},
-\code{d_mean_vcov}}{Covariance matrices for the corresponding component
-estimates, with \code{NA} for the components that use a G-study component
-without a standard error.}
+\item{\code{coefficient_draws}, \code{level}}{From a G study with
+\code{method = "bayes"}, the matrix of posterior draws of \code{tau}, \code{delta},
+\code{Delta}, \code{G}, and \code{Phi}, and the level of the credible intervals.}
+\item{\code{se_available}}{Whether every G-study component has a
+standard error. Where one has none, such as a component estimated at
+zero, the standard errors of the quantities that use it are \code{NA}.}
 \item{Design information}{\code{g_design}, \code{d_design},
 \code{d_nesting}, \code{n_facets}, \code{component_mapping},
 \code{universe_sizes}, \code{d_sizes}, \code{facet_status}, and
 \code{facet_labels}. \code{d_sizes} is \code{NULL} for the G-study pattern of
 unbalanced data.}
-\item{\code{se_available}}{Whether every G-study component has a
-standard error. Where one has none, such as a component estimated at
-zero, the standard errors of the quantities that use it are \code{NA}.}
-\item{\code{general}}{The result of \code{\link[=d_study_general]{d_study_general()}} from which the
-elements above are taken, with the persons and facets named p, a, and
-b, for \code{\link[=conditional_sem]{conditional_sem()}}.}
+\item{Used by other functions}{The components of the tables as vectors
+or one-row matrices with their covariance matrices,
+\code{d_variance_component}, \code{single_obs}, \code{d_mean},
+\code{d_variance_component_vcov}, \code{single_obs_vcov}, and
+\code{d_mean_vcov}; \code{coefficient_jackknife}, G and Phi with each
+person deleted; and \code{general}, the same D study as an object of
+class \code{d_study_general}.}
 }
 }
 \description{
@@ -103,8 +94,14 @@ computed with each person deleted.
 }
 \details{
 A facet is random when N' is infinite, finite when \verb{n' < N' < Inf}, and
-fixed when \verb{n' = N'} is finite. See \code{\link[=d_study_general]{d_study_general()}} for the formulas
-for error SDs, ratios, cut scores, and limits.
+fixed when \verb{n' = N'} is finite.
+
+With \code{d_sizes = NULL}, the D study has the sample sizes of a balanced
+G study, or the numbers of conditions and missing scores of an unbalanced
+one, which needs every universe size \code{Inf} and the G-study design.
+
+\code{\link[=d_study_general]{d_study_general()}} gives the formulas for unbalanced data, error SDs,
+ratios, cut scores, and limits.
 }
 \section{Coefficients}{
 
@@ -119,27 +116,6 @@ variance \eqn{\sigma^2(\tau)}, relative error variance
 G is the generalizability coefficient for relative decisions, such as
 ranking persons. Phi is the dependability coefficient for absolute
 decisions, such as comparing scores with a cut score.
-}
-
-\section{Unbalanced data}{
-
-For unbalanced data, with every universe size \code{Inf} and \code{d_design} the
-G-study design, \code{d_sizes = NULL} gives the D study with the G-study
-pattern: the same numbers of conditions and the same missing scores, as
-when a new form keeps a test's unequal numbers of items per passage
-(Brennan, 2001, Sec. 7.2). The mean score of each level of the object of
-measurement, such as a person, weights each cell of an effect by its share
-of that level's scores, and each mean-score component is the variance
-component divided by the \code{divisor} column: the reciprocal of the mean, over
-the levels, of the sum of the squared weights. With persons as the object
-of measurement, the divisor is the harmonic mean of the numbers of items
-per person in i:p and in p x i with missing scores, and \eqn{n_{i+}} or
-\eqn{n_{i+}^2 / \sum_h n_{i:h}^2} in p x (i:h) (Eqs. 7.18, 7.27-7.29, and
-7.41). \code{delta_weight} gives the share of each component in relative error,
-for which \eqn{\sigma^2(\tau) + \sigma^2(\delta)} is the expected variance
-of the mean scores. Effects without the object of measurement enter
-relative error when the levels have different patterns, as with missing
-scores (Eq. 7.45).
 }
 
 \examples{

@@ -1,7 +1,5 @@
-# A facet fixed in the G study keeps its observed conditions in the D study,
-# n' = N' = n, and may be omitted from universe_sizes and d_sizes.
-# `fixed_sizes` holds the G-study n of each such facet, and `facet_columns`
-# the data column of each facet.
+# Fill in n' = N' = n for the facets fixed in the G study. `fixed_sizes` holds
+# the G-study n of each of them.
 .fill_fixed_facet_sizes <- function(sizes, argument_name, fixed_sizes, facet_columns) {
   values <- unlist(sizes)
 
@@ -45,11 +43,9 @@
   return(d_values[facet_names])
 }
 
-# The object of measurement and the D-study design. The object of measurement
-# is a facet that is random in the G study and nonnested in the D study
-# (Brennan 2001, App. F). A D-study design is admissible when each facet's
-# D-study parents include its G-study parents: nested components can then be
-# summed into the more nested design.
+# The object of measurement, random in the G study and nonnested in the D study
+# (Brennan 2001, App. F), and the D-study design, in which each facet keeps its
+# G-study parents.
 .resolve_d_study_design <- function(g_study_result, object_of_measurement, d_design) {
   g_parents <- g_study_result$parents
   facets <- names(g_parents)
@@ -120,11 +116,9 @@
   ))
 }
 
-# Each G-study component is added to the smallest D-study effect that
-# contains its facets: those facets and every facet they are nested within
-# in the D-study design. From a crossed G study this is Brennan's (2001,
-# p. 63) rule for confounded effects. A D-study effect whose facets are all
-# fixed in the G study is a fixed effect and has no component.
+# Add each G-study component to the smallest D-study effect that contains its
+# facets (Brennan 2001, p. 63). A D-study effect whose facets are all fixed in
+# the G study has no component.
 .target_component_sources <- function(source_effects, d_parents, fixed_facets) {
   d_effects <- .design_effects(d_parents)
   result <- list()
@@ -150,8 +144,7 @@
   return(result)
 }
 
-# A facet fixed in the G study is one shared set of conditions, so the D-study
-# design keeps its G-study parents.
+# A facet fixed in the G study keeps its G-study parents in the D-study design.
 .check_g_fixed_facet_nesting <- function(fixed_facets, design, facet_columns) {
   for (fixed_facet in fixed_facets) {
     new_parents <- setdiff(design$d_parents[[fixed_facet]], design$g_parents[[fixed_facet]])
@@ -186,8 +179,7 @@
   return(result)
 }
 
-# A facet with n' = N' is one set of conditions common to all objects of
-# measurement, so it is crossed with the object of measurement.
+# A facet with n' = N' is crossed with the object of measurement.
 .check_fixed_nested_within_object <- function(fixed_facets, design, facet_columns) {
   object <- design$object_of_measurement
   object_column <- facet_columns[[object]]
@@ -223,7 +215,6 @@
     )
   }
 
-  # Facets fixed in the G study were checked by .check_g_fixed_facet_nesting().
   facet_columns <- g_study_result$facet_columns
   d_only_fixed <- setdiff(fixed_facets, g_study_result$fixed_facets)
   .check_fixed_nested_within_object(d_only_fixed, design, facet_columns)
@@ -242,8 +233,7 @@
   }
 
   # Facets fixed only in the D study and nested there within a facet they are
-  # crossed with in the G study. Nesting within the object of measurement was
-  # rejected above.
+  # crossed with in the G study.
   for (facet in d_only_fixed) {
     new_parents <- setdiff(design$d_parents[[facet]], design$g_parents[[facet]])
     if (length(new_parents) > 0) {
@@ -260,9 +250,8 @@
   return(invisible(NULL))
 }
 
-# The D-study components are sums of G-study components, W sigma^2 with W
-# marking the sources of each, and their covariance is W V W'. W is returned
-# as `weights`.
+# The D-study components W sigma^2, with W marking the G-study components summed
+# into each, and their covariance W V W'. W is returned as `weights`.
 .recode_variance_components <- function(variance_component, variance_component_vcov,
                                         d_parents, fixed_facets) {
   g_effects <- names(variance_component)

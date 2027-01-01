@@ -250,16 +250,14 @@ plot.d_study_multivariate <- function(x, ...) {
   "Main effect" = .estimate_color, "Interaction" = "#B65824", "Residual" = "#B0B0B0"
 )
 
-# The sources of error in the order of the bars: the red-brown of vik and four
-# other hues, with the residual in the grey of the component plot. Adjacent
-# colors differ for the common forms of color vision deficiency.
+# The sources of error in the order of the bars: the red-brown of vik, then four
+# hues from outside it.
 .source_colors <- c("#B65824", "#D29A14", "#1F8F7A", "#8A4B9C", "#D98BA8")
 
 # Dark grey for the axis text, the labels in the plot, and the caption.
 .text_color <- "grey15"
 
-# Blues of vik from light to dark for lines of increasing sizes, with the bars'
-# blue for a single line.
+# Blues of vik from light to dark for lines of increasing sizes.
 .line_colors <- function(n_lines) {
   if (n_lines == 1L) {
     return(.estimate_color)
@@ -268,8 +266,7 @@ plot.d_study_multivariate <- function(x, ...) {
   return(ramp(n_lines))
 }
 
-# Line types and point shapes with a fill for the lines, in order; they repeat
-# after six lines and five shapes.
+# Line types and point shapes with a fill, in the order of the lines.
 .line_types <- c("solid", "longdash", "dotted", "dotdash", "twodash", "dashed")
 .point_shapes <- c(21, 24, 22, 23, 25)
 
@@ -289,9 +286,7 @@ plot.d_study_multivariate <- function(x, ...) {
   return(plot_theme)
 }
 
-# The type of each component, in the order of the G-study table, whose last
-# component is the residual. The facets before the first colon determine the
-# type of the others: one for a main effect, several for an interaction.
+# The type of each component from its primary facets; the last is the residual.
 .component_types <- function(effect_names) {
   primary_facets <- sub(":.*$", "", effect_names)
   types <- ifelse(nchar(primary_facets) == 1L, "Main effect", "Interaction")
@@ -306,7 +301,6 @@ plot.d_study_multivariate <- function(x, ...) {
   n_components <- nrow(plotted)
   types <- .component_types(plotted$effect)
   type_levels <- intersect(names(.component_colors), types)
-  # The last component of a logit model is the fixed residual pi^2 / 3.
   caption <- NULL
   if (.latent_response(family)) {
     residual_label <- plotted$effect_label[n_components]
@@ -315,7 +309,7 @@ plot.d_study_multivariate <- function(x, ...) {
         " is fixed at " * pi^2 / 3 * "."
     )
   }
-  # The factor levels are reversed so that the first component is at the top.
+  # Reversed levels put the first component at the top.
   plot_data <- data.frame(
     effect = factor(plotted$effect_label, levels = rev(plotted$effect_label)),
     estimate = estimate,
@@ -344,9 +338,8 @@ plot.d_study_multivariate <- function(x, ...) {
   return(plot_object)
 }
 
-# The measures of the levels of each facet, sorted from the lowest at the
-# bottom, with their intervals. `level` is that of the credible intervals, NULL
-# without them.
+# The measures of the levels of each facet, sorted, with their intervals.
+# `level` is that of the credible intervals, NULL without them.
 .plot_measures <- function(measures, effects, level) {
   if (is.null(measures)) {
     stop(
@@ -375,7 +368,7 @@ plot.d_study_multivariate <- function(x, ...) {
     interval_note <- paste0("Lines are ", 100 * level, "% credible intervals.")
   }
   # Levels of two facets can have the same name, so each row has its own
-  # position, labeled with its level.
+  # position.
   plot_data <- plot_data[order(plot_data$measure), , drop = FALSE]
   rownames(plot_data) <- NULL
   plot_data$position <- factor(seq_len(nrow(plot_data)))
@@ -422,7 +415,7 @@ plot.d_study_multivariate <- function(x, ...) {
   return(plot_object)
 }
 
-# The levels of a facet are named on the axis up to this number.
+# The most levels of a facet that are named on the axis.
 .n_named_levels <- 30
 
 .check_size_argument <- function(value, argument, size_columns) {
@@ -476,8 +469,7 @@ plot.d_study_multivariate <- function(x, ...) {
   return(str2expression(.quantity_text[[quantity]]))
 }
 
-# Each D study labeled with its sizes that vary, after its set in a combined
-# comparison, and the title of these labels.
+# Each D study labeled with its sizes that vary, and the title of these labels.
 .scenario_labels <- function(comparison, varying) {
   scenarios <- comparison$scenarios
   label_columns <- setdiff(varying, "set")
@@ -497,8 +489,7 @@ plot.d_study_multivariate <- function(x, ...) {
   return(list(labels = labels, title = title))
 }
 
-# One row for each D study, with its sizes and the estimate, of the composite
-# with variables.
+# One row for each D study, with its sizes and its estimate.
 .comparison_estimates <- function(comparison, quantity, selection) {
   scenarios <- comparison$scenarios
   estimates <- data.frame(
@@ -530,8 +521,7 @@ plot.d_study_multivariate <- function(x, ...) {
       call. = FALSE
     )
   }
-  # The sets of a combined comparison give lines or panels, as the sizes of
-  # a facet do.
+  # The sets of a combined comparison are treated as the sizes of a facet.
   size_columns <- comparison$size_columns
   line_columns <- c(size_columns, intersect("set", names(scenarios)))
   .check_size_argument(facet, "facet", size_columns)
@@ -590,8 +580,7 @@ plot.d_study_multivariate <- function(x, ...) {
   return(plot_object)
 }
 
-# The type of a comparison plot. Lines, with `facet` and `by`, need D studies
-# that cross the sizes.
+# The type of a comparison plot. Lines need D studies that cross the sizes.
 .check_plot_type <- function(type, crossed, for_lines, selection) {
   types <- c("lines", "intervals", "composition", "cost")
   if (!is.null(selection)) {
@@ -619,8 +608,7 @@ plot.d_study_multivariate <- function(x, ...) {
   return(type)
 }
 
-# The panel of each row: its sizes of the facets that are neither on the axis
-# nor the lines.
+# The panel of each row: its sizes of the facets not on the axis or the lines.
 .panel_labels <- function(plot_data, panel_columns, facet_columns) {
   if (length(panel_columns) == 0L) {
     return(factor(rep("", nrow(plot_data))))
@@ -652,8 +640,7 @@ plot.d_study_multivariate <- function(x, ...) {
   line_colors <- .line_colors(n_lines)
   names(line_colors) <- line_levels
 
-  # Points are filled with the color of their line; in a selection, the points
-  # of the D studies that do not meet the target are open.
+  # Open points in a selection are D studies that do not meet the target.
   plot_data$point_fill <- as.character(plot_data$line)
   if (!is.null(selection)) {
     plot_data$point_fill[!plot_data$selected] <- "open"
@@ -661,8 +648,7 @@ plot.d_study_multivariate <- function(x, ...) {
   }
   fill_values <- c(line_colors, open = "white")
 
-  # A D study with n' = Inf on the horizontal axis is the limit of its line,
-  # drawn as a thin horizontal line.
+  # A D study with n' = Inf on the axis is a thin horizontal line.
   plot_data$limit <- is.infinite(plot_data$size)
   limit_data <- plot_data[plot_data$limit, , drop = FALSE]
   if (nrow(limit_data) > 0L) {
@@ -696,7 +682,7 @@ plot.d_study_multivariate <- function(x, ...) {
         colour = "grey45", linewidth = 0.4
       )
   }
-  # Each line has its own color, line type, and point shape, in one legend.
+  # One legend for color, line type, and point shape.
   plot_object <- plot_object +
     ggplot2::geom_line(ggplot2::aes(linetype = .data$line), linewidth = 0.65) +
     ggplot2::geom_point(
@@ -741,10 +727,9 @@ plot.d_study_multivariate <- function(x, ...) {
   return("Filled points meet the target within the budget.")
 }
 
-# The label of the horizontal line at the target of a selection, at the right
-# end of the line. A coefficient rises with the sizes and the cost, which
-# leaves the space below the line, and an error SD falls, which leaves that
-# above it. A label at the edge of the panel is on the other side.
+# The label of the target line, at its right end on the side without D studies:
+# below the line for a coefficient and above it for an error SD, unless it is at
+# the edge of the panel.
 .target_label <- function(selection, estimates) {
   error_sd <- selection$coefficient %in% c("delta", "Delta")
   plotted_range <- range(c(estimates, selection$target))
@@ -766,9 +751,8 @@ plot.d_study_multivariate <- function(x, ...) {
   return(label_layer)
 }
 
-# The estimate of each D study with the bounds of its interval. Without
-# draws, the interval is the normal interval of the SE, within the range of the
-# quantity; the SE of an error SD is that of its variance over twice the SD.
+# The estimate of each D study with its credible interval, or its normal
+# interval within the range of the quantity.
 .estimate_intervals <- function(comparison, quantity) {
   scenarios <- comparison$scenarios
   error_sd <- quantity %in% c("delta", "Delta")
@@ -795,8 +779,7 @@ plot.d_study_multivariate <- function(x, ...) {
   return(result)
 }
 
-# The difference of each D study from its reference with the bounds of its
-# interval.
+# The difference of each D study from its reference with its interval.
 .difference_intervals <- function(comparison, quantity, reference) {
   differences <- .add_differences(
     comparison$scenarios, comparison, reference, quantity, suffix = "plotted"
@@ -813,9 +796,8 @@ plot.d_study_multivariate <- function(x, ...) {
   return(data.frame(estimate = estimate, lower = lower, upper = upper))
 }
 
-# The estimates with their intervals, one D study in each row, beside their
-# differences from the reference or, with a budget, from the best design
-# within it.
+# The estimates with their intervals, a row for each D study, beside their
+# differences from the reference or from the best design within the budget.
 .plot_comparison_intervals <- function(comparison, quantity, labels, selection, caption) {
   scenarios <- comparison$scenarios
   reference <- comparison$reference
@@ -927,7 +909,7 @@ plot.d_study_multivariate <- function(x, ...) {
 }
 
 # The estimates against the cost, with a step line through the efficient
-# designs: the best estimate at or below each cost.
+# designs.
 .plot_comparison_cost <- function(comparison, quantity, labels, selection, caption) {
   scenarios <- comparison$scenarios
   if (!("cost" %in% names(scenarios))) {
@@ -1039,10 +1021,9 @@ plot.d_study_multivariate <- function(x, ...) {
 }
 
 # A bar for each row of `bars`, from its universe score to its error sources.
-# The sources of relative error come first, in the order of the D-study
-# table with the residual last, and those of absolute error alone follow, so
-# that a source has the same color for G and for Phi. `sources` holds the part
-# of each source in `delta` and `Delta` of each bar.
+# `sources` holds the part of each source in `delta` and `Delta` of each bar.
+# The sources of relative error come first, so a source has one color for G and
+# Phi.
 .plot_composition <- function(bars, sources, y_label, caption) {
   labels <- unique(sources$effect_label)
   sum_of <- function(values) {
@@ -1070,8 +1051,8 @@ plot.d_study_multivariate <- function(x, ...) {
   colors["Universe score"] <- .estimate_color
   colors[colored] <- .source_colors[seq_along(colored)]
 
-  # The universe score has the share G or Phi, and the sources divide the rest
-  # in proportion to their parts in the error variance.
+  # The sources divide 1 - G or 1 - Phi in proportion to their parts in the
+  # error.
   rows <- vector("list", nrow(bars))
   for (i in seq_len(nrow(bars))) {
     error <- if (bars$quantity[i] == "G") "delta" else "Delta"
@@ -1095,11 +1076,10 @@ plot.d_study_multivariate <- function(x, ...) {
   plot_data$source <- factor(plot_data$source, levels = source_levels)
   bar_labels <- bars$label
   names(bar_labels) <- bars$bar
-  # The legend has the sources in the plotted bars: for G, those of relative
-  # error.
+  # The legend has the sources in the plotted bars.
   shown <- source_levels %in% plot_data$source[plot_data$percent > 0]
-  # The coefficient is written at the end of its share, or from the left edge
-  # of the bar when the share is narrower than the text.
+  # The coefficient is at the end of its share, or at the left edge of a narrow
+  # one.
   coefficient_data <- data.frame(
     bar = factor(bars$bar, levels = rev(bars$bar)),
     percent = pmax(100 * bars$coefficient - 1, 14),
@@ -1141,8 +1121,8 @@ plot.d_study_multivariate <- function(x, ...) {
   return(legend_theme)
 }
 
-# The conditional SEMs against the mean scores, with the fitted SEM as a curve
-# and the overall SEM as a dashed line.
+# The conditional SEMs against the mean scores, with the fitted and overall
+# SEMs.
 .plot_conditional_sem <- function(x, quantity) {
   results <- x$results
   is_plotted <- !is.na(results[[paste0("sem_", quantity)]])

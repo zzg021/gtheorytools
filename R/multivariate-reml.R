@@ -1,8 +1,3 @@
-# Multivariate REML: a mean for each variable, unstructured covariance
-# matrices for linked effects, and separate variances otherwise. With every
-# facet linked, the residual matrix is a random term for the cells plus a
-# small diagonal variance held fixed during fitting.
-
 # A random term is described by the Cholesky factor F of its covariance matrix
 # FF'. `values` holds the diagonal of the lower-triangular F, then the elements
 # below it by rows. For the variance of one variable, F is the SD.
@@ -17,10 +12,9 @@
   return(c(diag(lower), t(lower)[upper.tri(lower)]))
 }
 
-# glmmTMB's parameters of a term from its factor: the log standard deviations,
-# which are the log lengths of the rows of F, then the elements below the
-# diagonal, by rows, of the unit lower-triangular matrix with rows
-# F[i, ] / F[i, i].
+# glmmTMB's parameters of a term from its factor: the log SDs, which are the log
+# lengths of the rows of F, then the elements below the diagonal of the matrix
+# with rows F[i, ] / F[i, i].
 .factor_theta <- function(values) {
   lower <- .factor_matrix(values)
   size <- nrow(lower)
@@ -28,8 +22,7 @@
   return(c(log(rowSums(lower^2)) / 2, ratios))
 }
 
-# The factor of a term from glmmTMB's parameters, the inverse of
-# .factor_theta().
+# The inverse of .factor_theta().
 .theta_factor <- function(theta) {
   size <- (sqrt(8 * length(theta) + 1) - 1) / 2
   scaled <- .factor_matrix(c(rep(1, size), theta[-seq_len(size)]))
@@ -41,8 +34,7 @@
   return(tcrossprod(.factor_matrix(.theta_factor(theta))))
 }
 
-# The gradient in the elements of F, in the order of `values`, from the
-# gradient in the parameters of the term.
+# The gradient in the elements of F from that in glmmTMB's parameters.
 .factor_gradient <- function(theta_gradient, values) {
   lower <- .factor_matrix(values)
   size <- nrow(lower)
@@ -54,9 +46,8 @@
   return(.factor_values(result))
 }
 
-# The smallest diagonal element of a factor, in SDs of the scores. It stands
-# for zero. At smaller values the likelihood of glmmTMB has rounding errors
-# above 1e-6.
+# The smallest diagonal element of a factor, in SDs of the scores. It stands for
+# zero.
 .smallest_factor <- 1e-4
 
 # The positions of each random term among the parameters of the fit.
@@ -68,11 +59,8 @@
   return(result)
 }
 
-# nlminb() in the Cholesky factors of the random terms, for glmmTMB. In
-# glmmTMB's parameters a zero variance and a correlation of 1 lie at infinity,
-# where the likelihood is flat and the search can stop too early. In the
-# factors they are diagonal elements of zero. The search starts from factors
-# of the identity, glmmTMB's starting values.
+# nlminb() in the Cholesky factors of the random terms, starting from the
+# identity.
 .nlminb_factors <- function(par, fn, gr, control, terms) {
   term_index <- .term_positions(par, terms)
   start <- par
@@ -102,10 +90,8 @@
   }
   result <- nlminb(start, objective, gradient, control = control, lower = lower)
 
-  # At a nearly singular matrix the rounding error of the likelihood can keep
-  # nlminb() from reporting convergence. A second search then starts from the
-  # factors found, with diagonal elements of at least 0.05. The fit has
-  # converged when both reach the same likelihood.
+  # Rounding error at a nearly singular matrix can keep nlminb() from reporting
+  # convergence; a second search then has to reach the same likelihood.
   if (result$convergence != 0) {
     inside <- pmax(result$par, ifelse(lower > 0, 0.05, -Inf))
     second <- nlminb(inside, objective, gradient, control = control, lower = lower)
@@ -122,11 +108,9 @@
   return(result)
 }
 
-# The model of the scores: its data, its formulas, and the effect of each
-# random term in the order of the formula, with the variable of a term that
-# holds the variance of one variable. The scores of each variable are divided
-# by their SD, `score_sd`: glmmTMB starts every SD at 1, the size of the
-# components on that scale.
+# The model of the scores, divided by the SD of their variable, `score_sd`: its
+# data, its formulas, and the effect of each random term, with the variable of a
+# term for one variable.
 .multivariate_reml_model <- function(observed, variable, within_effects, linked_effects) {
   variable_levels <- levels(observed[[variable]])
   residual_effect <- within_effects[[length(within_effects)]]
@@ -152,8 +136,8 @@
     if (effect == residual_effect) {
       next
     }
-    # The term of variable k: an indicator of its scores, and the cells of
-    # the effect among them, with one further level for the other scores.
+    # An indicator of the scores of variable k, and the cells of the effect
+    # among them, with one further level for the other scores.
     cells <- .cell_index(observed[c(facets, variable)])
     for (k in seq_along(variable_levels)) {
       in_variable <- observed[[variable]] == variable_levels[[k]]
@@ -196,9 +180,8 @@
   ))
 }
 
-# glmmTMB by REML, with its messages and warnings. With every facet linked,
-# the residual SD of each variable is held at `model$residual_sd`, 0.01 times
-# the SD of its scores.
+# glmmTMB by REML, with its messages and warnings. With every facet linked, the
+# residual SDs are held at `model$residual_sd`.
 .fit_glmmtmb_with_diagnostics <- function(model) {
   captured_messages <- character()
   captured_warnings <- character()
@@ -239,10 +222,8 @@
   ))
 }
 
-# The variance and covariance components, in the rows of `index`, from the
-# parameters of the fit: the log residual standard deviations of the
-# variables, if the residual has a variance for each, and the parameters of
-# the random terms.
+# The variance and covariance components in the rows of `index` from the
+# parameters of the fit.
 .reml_elements <- function(par, model, index, residual_variance) {
   theta <- par[names(par) == "theta"]
   terms <- model$terms
@@ -272,10 +253,8 @@
   return(result)
 }
 
-# The random terms estimated at the boundary of their parameters: a variance
-# of zero or a singular covariance matrix. A term is at the boundary when the
-# negative restricted log-likelihood at one of the singular matrices next to
-# its estimate is no larger than that of the fit.
+# The random terms at the boundary: those whose criterion at a singular matrix
+# next to the estimate is no larger than that of the fit.
 .reml_boundary_terms <- function(fit, model) {
   par <- fit$fit$par
   term_index <- .term_positions(par, model$terms)
@@ -293,9 +272,8 @@
   return(result)
 }
 
-# The factors next to F with one diagonal element at zero. For each element,
-# the rest of its row is kept, and, after the first row, also rescaled to keep
-# the SD of the variable.
+# The factors next to F with one diagonal element at zero, and the rest of its
+# row kept or rescaled to keep the SD of the variable.
 .singular_factors <- function(lower) {
   result <- list()
   for (i in seq_len(nrow(lower))) {
@@ -312,13 +290,9 @@
   return(result)
 }
 
-# REML estimates of the elements in `index` and their covariance matrix. The
-# covariance is the inverse observed information of the REML deviance in the
-# parameters of the fit, mapped to the elements by the delta method. The
-# parameters of a term estimated at the boundary are held at their estimates,
-# and its elements have NA standard errors. The model is fitted to the scores
-# of each variable divided by their SD, and the element of variables j and k
-# is returned to the scale of the scores by the product of their SDs.
+# REML estimates of the elements in `index` and their covariance matrix, mapped
+# from the parameters of the fit by the delta method. Terms at the boundary are
+# held at their estimates and have NA standard errors.
 .fit_multivariate_reml <- function(observed, variable, within_effects, linked_effects,
                                    index, element_labels) {
   model <- .multivariate_reml_model(observed, variable, within_effects, linked_effects)
