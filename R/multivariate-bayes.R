@@ -555,6 +555,11 @@
     d_study$composite_components[c("effect", "effect_label")],
     composite_components[c("estimate", "standard_error", "lower", "upper")]
   )
+  composite_medians <- .draw_medians(composite_draws)
+  names(composite_medians) <- colnames(composite_draws)
+  error_effects <- d_study$error_sources$effect
+  d_study$error_sources$delta <- unname(composite_medians[maps$error_rows$delta])
+  d_study$error_sources$Delta <- unname(composite_medians[error_effects])
 
   # The sizes of equal error of the composite of each draw.
   equal_error <- d_study$equal_error_results

@@ -64,6 +64,18 @@ A higher person measure indicates greater ability. A higher item measure
 indicates an easier item. Here persons with the same total score have
 the same measure.
 
+The plot sorts the persons and the items by their measures on one axis,
+with 95% intervals.
+
+```{r plot-measures}
+#| fig.width: 7
+#| fig.height: 5.5
+#| fig.alt: "Measures in logits with 95% intervals. Ten persons range from -2.8 to 3.7, and twelve items from -3.3 for item 12 to 3.4 for item 1."
+plot(g_logit, type = "measures")
+```
+
+Item 1 is the easiest and item 12 the hardest.
+
 ### Reliability of the mean latent response
 
 For the mean latent response across $n'_i$ randomly sampled items,

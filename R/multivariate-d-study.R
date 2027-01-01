@@ -586,6 +586,14 @@
     "of the composite", composite_delta_weight, composite_Delta_weight
   )
 
+  error_sources <- data.frame(
+    effect = error_effects,
+    effect_label = unname(effect_labels[error_effects]),
+    delta = composite_mean[1, rownames(relative_weights)],
+    Delta = composite_mean[1, error_effects],
+    row.names = NULL
+  )
+
   # The derivatives of G and Phi of the composite in the G-study estimates.
   composite_coefficient_weights <- .g_coefficient_weights(
     composite_mean, object_of_measurement, composite_delta_weight, composite_Delta_weight
@@ -714,6 +722,7 @@
     Delta_se = quantity_se_matrices$Delta,
     variable_results = variable_results,
     composite_components = composite_components,
+    error_sources = error_sources,
     composite_results = composite_results,
     coefficient_gradients = coefficient_gradients,
     error_gradients = error_gradients,

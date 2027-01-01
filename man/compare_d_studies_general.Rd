@@ -87,6 +87,10 @@ error. With \code{cost}, \code{cost} is the cost of each D study.}
 \item{\code{variable_scenarios}}{With variables, a data frame with one
 row for each D study and variable: \code{scenario}, \code{variable}, and the
 same estimates and other columns for that variable.}
+\item{\code{error_sources}}{A data frame with one row for each D study and
+mean-score component: \code{scenario}, \code{effect}, \code{effect_label}, and the part
+of the component in \code{delta} and in \code{Delta}. With variables, the
+components are those of the composite.}
 \item{\code{coefficient_jackknife}}{From a G study with \code{jackknife}, a
 list with the matrix of G and Phi of each D study with each level of the
 facet deleted.}

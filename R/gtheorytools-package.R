@@ -23,8 +23,9 @@
 #'   standard errors expected of a planned G study.
 #' - [conditional_sem()] estimates the absolute and relative standard error of
 #'   measurement of each person for a univariate D study.
-#' - `plot()` draws the variance components of a G study, the coefficients of
-#'   compared or selected D studies, and the conditional standard errors of
+#' - `plot()` draws the variance components and facet measures of a G study,
+#'   the error sources of a D study, the coefficients of compared or selected D studies with their
+#'   intervals or against their cost, and the conditional standard errors of
 #'   measurement.
 #'
 #' @references

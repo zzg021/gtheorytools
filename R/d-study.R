@@ -369,6 +369,9 @@
     coefficient_weights[c("delta", "Delta"), , drop = FALSE], 2,
     multiplier[colnames(d_mean)], "*"
   )
+  error_sources <- .error_source_table(
+    d_mean, coefficient_weights, object_of_measurement, prepared$effect_labels
+  )
   # The coefficients of the G-study components in the mean-score components.
   mean_score_weights <- multiplier[colnames(d_mean)] * prepared$component_weights
   coefficient_draws <- NULL
@@ -441,6 +444,7 @@
       coefficient_results = coefficient_results,
       coefficient_gradients = coefficient_gradients,
       error_gradients = error_gradients,
+      error_sources = error_sources,
       coefficient_draws = coefficient_draws,
       coefficient_jackknife = coefficient_jackknife,
       cut_score_results = cut_score_results
@@ -498,6 +502,7 @@
     d_mean = d_mean,
     d_mean_vcov = d_mean_cov,
     d_mean_results = d_mean_results,
+    error_sources = error_sources,
     coefficient_results = coefficient_results,
     coefficient_gradients = coefficient_gradients,
     error_gradients = error_gradients,
@@ -741,6 +746,9 @@
 #'   \item{\code{d_mean_results}}{A data frame of mean-score variance
 #'     components and standard errors, with `divisor` and `delta_weight` for
 #'     the G-study pattern of unbalanced data.}
+#'   \item{\code{error_sources}}{A data frame with the part of each mean-score
+#'     component in `delta` and in `Delta`, without the component of the object
+#'     of measurement.}
 #'   \item{\code{d_variance_component}}{Variance components after recoding
 #'     to the D-study design.}
 #'   \item{\code{single_obs}, \code{d_mean}}{The single-observation and
@@ -790,6 +798,9 @@
 #'     composite, as for a G study without variables.}
 #'   \item{\code{composite_components}}{A data frame with the composite of
 #'     each effect and its standard error.}
+#'   \item{\code{error_sources}}{A data frame with the part of each of these
+#'     composites in `delta` and in `Delta`, without the object of
+#'     measurement.}
 #'   \item{\code{effective_weights}}{A data frame with the weight of each
 #'     variable and its share of the composite `tau`, `delta`, and `Delta`,
 #'     with the bounds of the credible intervals from a G study with

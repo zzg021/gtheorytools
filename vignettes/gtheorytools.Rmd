@@ -308,6 +308,22 @@ d_pio$coefficient_results
 For four items on two occasions, $G = .64$ and $\Phi = .55$
 (Brennan, Table 4.4).
 
+The plot of a D study shows where the error comes from. Each bar divides the
+variance into the universe score, whose share is the coefficient, and the
+sources of error.
+
+```{r plot-d-pio}
+#| fig.width: 7
+#| fig.height: 3.2
+#| fig.alt: "Two bars. Universe scores have 64% of the variance with relative error and 55% with absolute error. The person-by-item interaction is the largest source of error in both."
+plot(d_pio)
+```
+
+The person-by-item interaction is the largest source of relative error, so
+doubling the items would raise $G$ more than doubling the occasions.
+Differences in item difficulty account for most of the gap between $G$ and
+$\Phi$.
+
 ### Compare item and occasion counts
 
 Pass a **list** of sample sizes to `compare_d_studies()` to compare every
@@ -436,12 +452,13 @@ The G study used three tasks with four raters each, the third design. Set
 would change $G$ and $\Phi$.
 
 ```{r reference-prt}
-compare_d_studies(
+differences_prt <- compare_d_studies(
   g_prt,
   universe_sizes = c(F1 = Inf, F2 = Inf),
   d_sizes = data.frame(F1 = 1:6, F2 = c(12, 6, 4, 3, 2, 2)),
   reference = 3
 )
+differences_prt
 ```
 
 Six tasks with two raters each raise $G$ by .067, with a standard error of
@@ -449,6 +466,18 @@ Six tasks with two raters each raise $G$ by .067, with a standard error of
 same estimated variance components, so their coefficients rise and fall
 together, and a difference between two designs is estimated much more
 precisely than either coefficient.
+
+```{r plot-reference-prt}
+#| fig.width: 7
+#| fig.height: 3.5
+#| fig.alt: "Left, G of six designs with wide, overlapping 95% intervals. Right, their differences from three tasks with four raters, with much narrower intervals."
+plot(differences_prt)
+```
+
+The left panel shows $G$ with its 95% interval, and the right panel the
+differences from the third design. The intervals for $G$ overlap
+widely, yet those of the differences for one and two tasks are below
+zero: both designs are less reliable than three tasks with four raters.
 
 ### Keep the designs that meet a target
 
@@ -464,13 +493,13 @@ selection_prt
 ```
 
 Four designs meet the target. The table `selection_prt$designs` lists
-their estimates and standard errors. The plot shows all six designs in
-the order we supplied them. Filled points mark those that meet the target.
+their estimates and standard errors. The plot shows all six designs with
+their 95% intervals, and filled points mark those that meet the target.
 
 ```{r plot-select-prt}
-#| fig.width: 7
-#| fig.height: 4
-#| fig.alt: "A line joins the estimated G of six designs from 1 to 6 tasks, with a dashed line at .55."
+#| fig.width: 5
+#| fig.height: 3.5
+#| fig.alt: "G of six designs from 1 to 6 tasks with 95% intervals and a dashed line at .55. The points of the designs with 3 to 6 tasks are filled."
 plot(selection_prt)
 ```
 
@@ -518,7 +547,8 @@ costs_prt <- compare_d_studies(
   d_sizes = list(F1 = 1:4, F2 = c(2, 4, 6)),
   cost = ~ 5 * F1 + F1 * F2
 )
-find_d_designs(costs_prt, coefficient = "G", budget = 30)
+budget_prt <- find_d_designs(costs_prt, coefficient = "G", budget = 30)
+budget_prt
 ```
 
 Nine designs cost 30 units or less. Three tasks with four raters each
@@ -529,7 +559,14 @@ designs and does not adjust for selecting the best of the nine.
 An `efficient` design has the highest $G$ at its cost and improves on
 every cheaper design. For example, three tasks with two raters each cost
 21 and are inefficient. Two tasks with four raters each give a higher
-$G$ for 18.
+$G$ for 18. With `type = "cost"`, the plot joins the efficient designs.
+
+```{r plot-budget-prt}
+#| fig.width: 7
+#| fig.height: 4
+#| fig.alt: "G against cost for twelve designs. A step line joins the ten efficient designs, each labeled with its numbers of tasks and raters, and a dotted line marks the budget of 30."
+plot(budget_prt, type = "cost")
+```
 
 ### The same three tasks in every administration
 

@@ -3,9 +3,9 @@
 \name{plot.g_study_general}
 \alias{plot.g_study_general}
 \alias{plot.g_study}
-\title{Plot G-Study Variance Components}
+\title{Plot G-Study Variance Components and Facet Measures}
 \usage{
-\method{plot}{g_study_general}(x, ...)
+\method{plot}{g_study_general}(x, type = "components", effects = NULL, ...)
 
 \method{plot}{g_study}(x, ...)
 }
@@ -13,18 +13,28 @@
 \item{x}{The object returned by \code{\link[=g_study]{g_study()}}, or by \code{\link[=g_study_general]{g_study_general()}}
 without \code{variables}.}
 
+\item{type}{\code{"components"} or, for a G study with \code{family = "binomial"} or
+\code{"ordinal"}, \code{"measures"}.}
+
+\item{effects}{With \code{type = "measures"}, the effects to plot, as named in
+the \code{effect} column of \code{measures}, such as \code{"r"}. By default, all of them.}
+
 \item{...}{Not used.}
 }
 \value{
 A ggplot object, whose \code{data} holds the estimates, their
-percents, and their types.
+percents, and their types, or the measures with the bounds of their
+intervals.
 }
 \description{
 Plots each variance component of a G study as a bar of its percent of
-their sum, labeled with that percent. The components are listed from the
-top in the order of the G-study table.
+their sum, labeled with that percent. For dichotomous and ordinal scores,
+\code{type = "measures"} plots the measures of the persons and of the
+conditions of the other facets.
 }
-\details{
+\section{Variance components}{
+
+The components are listed from the top in the order of the G-study table.
 The colors of the bars distinguish main effects, interactions, and the
 residual, which is the last component. A nested effect has the type of its
 facets before the colon: r:t is a main effect, and pi:h is an interaction.
@@ -32,8 +42,29 @@ facets before the colon: r:t is a main effect, and pi:h is an interaction.
 Components of dichotomous and ordinal scores are in squared logits and
 include the fixed residual pi^2 / 3 of the logistic latent response.
 }
+
+\section{Facet measures}{
+
+Each facet has a panel with its conditions sorted by their measures, all on
+one axis in logits. A higher measure goes with higher scores: an abler
+person, an easier item, or a more lenient rater. The lines are 95\%
+intervals, the measure plus and minus 1.96 standard errors, or the credible
+intervals of a G study with \code{method = "bayes"}. A panel with more than 30
+conditions omits their names.
+
+Two conditions whose intervals overlap can still differ: the standard error
+of their difference is smaller than the sum of their standard errors.
+}
+
 \examples{
 g_pio <- g_study_general(brennan_p_x_i_x_o, design = "p x i x o")
 plot(g_pio)
+
+# The measures of 10 persons and 12 dichotomous items.
+g_logit <- g_study_general(
+  brennan_p_x_i, design = "p x i", family = "binomial", method = "ml"
+)
+plot(g_logit, type = "measures")
+plot(g_logit, type = "measures", effects = "i")
 
 }

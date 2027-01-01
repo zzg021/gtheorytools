@@ -224,3 +224,37 @@ test_that("D studies follow the rules for fixed facets and D-study designs", {
     "containing exactly: r, i", fixed = TRUE
   )
 })
+
+test_that("The error sources add up to the error variances", {
+  expect_sums <- function(error_sources, variances) {
+    sums <- colSums(error_sources[c("delta", "Delta")])
+    expect_equal(unname(sums), unname(variances))
+  }
+  estimates <- function(table) {
+    return(table$estimate[match(c("delta", "Delta"), table$quantity)])
+  }
+  # With the pattern of unbalanced data, a component can have a part in
+  # relative error.
+  g <- g_study_general(brennan_p_x_i_missing, design = "p x i")
+  d <- d_study_general(g, "p", c(i = Inf))
+  expect_gt(d$error_sources$delta[d$error_sources$effect == "i"], 0)
+  expect_sums(d$error_sources, estimates(d$coefficient_results))
+
+  g_v <- g_study_general(
+    brennan_p_x_i_x_v, design = "p x i x v", variables = "v", method = "anova"
+  )
+  d_v <- d_study_general(g_v, "p", c(i = Inf), c(i = 4), weights = c(1, -1))
+  expect_sums(d_v$error_sources, estimates(d_v$composite_results))
+
+  # The rows of a comparison, one of which fails, keep their scenario numbers.
+  expect_warning(
+    comparison <- compare_d_studies_general(g, "p", c(i = Inf), list(i = c(0, 4, 8))),
+    "1 of 3 D-study scenarios failed"
+  )
+  combined <- combine_d_studies(comparison, comparison)
+  expect_equal(unique(combined$error_sources$scenario), c(2, 3, 5, 6))
+  expect_sums(
+    combined$error_sources[combined$error_sources$scenario == 6, ],
+    unlist(comparison$scenarios[3, c("delta", "Delta")])
+  )
+})

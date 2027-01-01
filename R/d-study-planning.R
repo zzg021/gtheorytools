@@ -414,6 +414,10 @@
 #'   \item{\code{variable_scenarios}}{With variables, a data frame with one
 #'     row for each D study and variable: `scenario`, `variable`, and the
 #'     same estimates and other columns for that variable.}
+#'   \item{\code{error_sources}}{A data frame with one row for each D study and
+#'     mean-score component: `scenario`, `effect`, `effect_label`, and the part
+#'     of the component in `delta` and in `Delta`. With variables, the
+#'     components are those of the composite.}
 #'   \item{\code{coefficient_jackknife}}{From a G study with `jackknife`, a
 #'     list with the matrix of G and Phi of each D study with each level of the
 #'     facet deleted.}
@@ -631,6 +635,7 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
     coefficient_jackknife <- vector("list", n_candidates)
   }
   variable_results <- vector("list", n_candidates)
+  error_sources <- vector("list", n_candidates)
   gradient <- matrix(NA_real_, n_candidates, length(g_effects), dimnames = list(NULL, g_effects))
   gradients <- list(G = gradient, Phi = gradient, delta = gradient, Delta = gradient)
   warning_messages <- character(0)
@@ -655,6 +660,7 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
     }
     estimates <- result[[results_table]]
     variable_results[i] <- list(result$variable_results)
+    error_sources[[i]] <- data.frame(scenario = i, result$error_sources)
     if (!is.null(coefficient_jackknife)) {
       coefficient_jackknife[[i]] <- result$coefficient_jackknife
     }
@@ -688,6 +694,7 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
 
   result <- list(
     scenarios = scenarios,
+    error_sources = do.call(rbind, error_sources),
     g_design = design$g_design,
     d_design = design$d_design,
     object_of_measurement = design$object_of_measurement,
@@ -1066,8 +1073,7 @@ find_d_designs <- function(comparison, coefficient, target = NULL, probability =
   # NA means that the D study failed or its selected quantity is undefined.
   meets_target <- meets
   meets_target[!is.finite(values) | !is.finite(estimates)] <- NA
-  # A row with n' = Inf is the limit as the conditions of that facet grow.
-  is_limit <- rowSums(scenarios[comparison$size_columns] == Inf, na.rm = TRUE) > 0
+  is_limit <- .is_limit(comparison)
   is_design <- is.finite(estimates) & !is_limit
 
   has_cost <- "cost" %in% names(scenarios)
@@ -1124,6 +1130,12 @@ find_d_designs <- function(comparison, coefficient, target = NULL, probability =
     ),
     class = "d_study_selection"
   ))
+}
+
+# A row with n' = Inf is the limit as the conditions of that facet grow.
+.is_limit <- function(comparison) {
+  sizes <- comparison$scenarios[comparison$size_columns]
+  return(rowSums(sizes == Inf, na.rm = TRUE) > 0)
 }
 
 # At each cost, keep all ties for the highest merit only if it exceeds
@@ -1375,6 +1387,14 @@ combine_d_studies <- function(..., reference = NULL) {
       c, lapply(comparisons, function(x) x$coefficient_jackknife)
     )
   }
+  # The rows of each set are numbered as in the combined table.
+  offsets <- cumsum(n_rows) - n_rows
+  error_sources <- lapply(seq_along(comparisons), function(k) {
+    table <- comparisons[[k]]$error_sources
+    table$scenario <- table$scenario + offsets[[k]]
+    return(table)
+  })
+
   result <- first
   fields <- c("d_design", "d_nesting", "object_of_measurement", "universe_sizes", "weights",
               "cost", "eap_note")
@@ -1385,6 +1405,7 @@ combine_d_studies <- function(..., reference = NULL) {
     }
   }
   result$scenarios <- scenarios
+  result$error_sources <- do.call(rbind, error_sources)
   result$size_columns <- size_columns
   result$sets <- data.frame(
     set = labels,
@@ -1397,7 +1418,6 @@ combine_d_studies <- function(..., reference = NULL) {
   result$coefficient_jackknife <- coefficient_jackknife
   result$cut_score <- unname(cut_scores)
   if (!is.null(first$variable_scenarios)) {
-    offsets <- cumsum(n_rows) - n_rows
     variable_tables <- lapply(seq_along(comparisons), function(k) {
       table <- comparisons[[k]]$variable_scenarios
       table$scenario <- table$scenario + offsets[[k]]

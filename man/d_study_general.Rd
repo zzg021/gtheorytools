@@ -85,6 +85,9 @@ variance components and standard errors.}
 \item{\code{d_mean_results}}{A data frame of mean-score variance
 components and standard errors, with \code{divisor} and \code{delta_weight} for
 the G-study pattern of unbalanced data.}
+\item{\code{error_sources}}{A data frame with the part of each mean-score
+component in \code{delta} and in \code{Delta}, without the component of the object
+of measurement.}
 \item{\code{d_variance_component}}{Variance components after recoding
 to the D-study design.}
 \item{\code{single_obs}, \code{d_mean}}{The single-observation and
@@ -134,6 +137,9 @@ the G study.}
 composite, as for a G study without variables.}
 \item{\code{composite_components}}{A data frame with the composite of
 each effect and its standard error.}
+\item{\code{error_sources}}{A data frame with the part of each of these
+composites in \code{delta} and in \code{Delta}, without the object of
+measurement.}
 \item{\code{effective_weights}}{A data frame with the weight of each
 variable and its share of the composite \code{tau}, \code{delta}, and \code{Delta},
 with the bounds of the credible intervals from a G study with

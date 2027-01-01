@@ -641,6 +641,7 @@ print.g_study <- function(x, ..., digits = 7) {
     d_mean = .rename_effect_matrix(general$d_mean, d_map),
     d_mean_vcov = .rename_effect_matrix(general$d_mean_vcov, d_map),
     d_mean_results = d_mean_results,
+    error_sources = .rename_effect_table(general$error_sources, d_map, facet_columns),
     coefficient_results = general$coefficient_results,
     precision_results = general$precision_results,
     equal_error_results = equal_error_results,
@@ -719,6 +720,9 @@ print.g_study <- function(x, ..., digits = 7) {
 #'   \item{\code{d_mean_results}}{A data frame of mean-score variance
 #'     components and standard errors, with `divisor` and `delta_weight` for
 #'     the G-study pattern of unbalanced data.}
+#'   \item{\code{error_sources}}{A data frame with the part of each mean-score
+#'     component in `delta` and in `Delta`, without the component of the
+#'     persons.}
 #'   \item{\code{d_variance_component}}{Variance components after recoding
 #'     to the D-study design.}
 #'   \item{\code{single_obs}, \code{d_mean}}{The single-observation and
@@ -925,8 +929,17 @@ compare_d_studies <- function(g_study_result, universe_sizes, d_sizes,
     scenarios <- scenarios[c(setdiff(names(scenarios), last_columns), last_columns)]
   }
 
+  # The error sources of each D study that did not fail, with the effects of the
+  # keyword design.
+  error_sources <- lapply(unique(general$error_sources$scenario), function(scenario) {
+    table <- general$error_sources[general$error_sources$scenario == scenario, ]
+    return(.rename_effect_table(table, design$effects, g_study_result$facet_columns))
+  })
+  error_sources <- do.call(rbind, error_sources)
+
   result <- list(
     scenarios = scenarios,
+    error_sources = error_sources,
     g_design = g_study_result$g_design,
     d_design = design$d_design,
     d_nesting = design$d_nesting,

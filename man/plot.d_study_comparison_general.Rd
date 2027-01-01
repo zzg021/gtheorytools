@@ -6,11 +6,11 @@
 \alias{plot.d_study_selection}
 \title{Plot D-Study Comparisons}
 \usage{
-\method{plot}{d_study_comparison_general}(x, quantity = "G", facet = NULL, by = NULL, ...)
+\method{plot}{d_study_comparison_general}(x, quantity = "G", facet = NULL, by = NULL, type = NULL, ...)
 
-\method{plot}{d_study_comparison}(x, quantity = "G", facet = NULL, by = NULL, ...)
+\method{plot}{d_study_comparison}(x, quantity = "G", facet = NULL, by = NULL, type = NULL, ...)
 
-\method{plot}{d_study_selection}(x, facet = NULL, by = NULL, ...)
+\method{plot}{d_study_selection}(x, facet = NULL, by = NULL, type = NULL, ...)
 }
 \arguments{
 \item{x}{The object returned by \code{\link[=compare_d_studies]{compare_d_studies()}},
@@ -28,33 +28,65 @@ the next whose sizes vary. For a combined comparison, \code{"set"} gives a
 line for each set of D studies, the default when one facet varies; with
 more, the sets are panels.}
 
+\item{type}{\code{"lines"}, \code{"intervals"}, \code{"composition"}, or \code{"cost"}; see
+Details. \code{facet} and \code{by} apply to \code{"lines"}.}
+
 \item{...}{Not used.}
 }
 \value{
 A ggplot object, whose \code{data} holds the plotted estimates.
 }
 \description{
-Plots an estimated coefficient or error SD of each D study in a
-comparison as lines.
+Plots the D studies of a comparison or a selection: a coefficient or error
+SD against the sample sizes, with its interval, or against the cost, or the
+shares of universe score and error variance.
 }
 \details{
-When the D studies cross the sizes of the facets whose sizes vary, as a
-list of \code{d_sizes} does, the estimates are plotted against the sizes of
-\code{facet}, with a line for each size of \code{by}, from light to dark blue as the
-size increases and each with its own line type and point shape, and a
-panel for each combination of sizes of the other facets. Otherwise one
-line joins the D studies in their order, each labeled with its sizes. With
-variables, the plot shows the composite. A D study with \code{Inf} for \code{facet}
-is the limit of its line and is drawn as a thin horizontal line.
+\code{type} gives the plot:
+\describe{
+\item{\code{"lines"}}{The estimates against the sizes of \code{facet}, with a line
+for each size of \code{by}, from light to dark blue as the size increases
+and each with its own line type and point shape, and a panel for each
+combination of sizes of the other facets. A D study with \code{Inf} for
+\code{facet} is the limit of its line and is drawn as a thin horizontal
+line. This is the default when the D studies cross the sizes of the
+facets whose sizes vary, as a list of \code{d_sizes} does.}
+\item{\code{"intervals"}}{Each D study with its estimate and interval, labeled
+with its sizes. When the comparison has a \code{reference}, a second panel
+has the differences from it with their intervals. This is the default
+for other D studies.}
+\item{\code{"composition"}}{For a comparison, each D study as a bar divided
+into the universe score and the sources of error. The share of the
+universe score is G or, with \code{quantity = "Phi"}, \eqn{\Phi}.}
+\item{\code{"cost"}}{The estimates against the \code{cost} of the comparison. A
+line joins the efficient designs, filled and labeled with their sizes:
+each has the best estimate at its cost and improves on every cheaper
+design (see \code{\link[=find_d_designs]{find_d_designs()}}).}
+}
+With variables, the plots show the composite.
 
 For \code{quantity = "delta"} or \code{"Delta"}, the plot shows the SD of relative
 or absolute error, sigma(delta) or sigma(Delta), in the units of the
 scores.
 
 For a selection from \code{\link[=find_d_designs]{find_d_designs()}}, the plot shows the selected
-coefficient or error SD with the target as a labeled dashed line and filled
-points for the D studies that meet it and are within the budget.
+coefficient or error SD, with the target as a dashed line. In the plots of
+lines and of intervals, filled points are the D studies that meet the
+target and are within the budget. With a budget, the differences of
+\code{type = "intervals"} are from the best design within it.
 }
+\section{Intervals}{
+
+The intervals are the estimate plus and minus 1.96 standard errors, within
+the range of the quantity: from 0 to 1 for a coefficient and above 0 for
+an error SD. From a G study with \code{method = "bayes"}, they are the credible
+intervals. An estimate without a standard error has no interval.
+
+The coefficients of two D studies use the same variance components and are
+highly correlated, so the intervals of the two can overlap when the
+interval of their difference excludes zero. The second panel compares them.
+}
+
 \examples{
 g_pio <- g_study_general(brennan_p_x_i_x_o, design = "p x i x o")
 comparison <- compare_d_studies_general(
@@ -64,8 +96,30 @@ comparison <- compare_d_studies_general(
 )
 plot(comparison)
 plot(comparison, quantity = "delta")
+plot(comparison, type = "composition")
 
 selection <- find_d_designs(comparison, coefficient = "G", target = 0.8)
 plot(selection)
 
+# Three designs with 16 responses per person, compared with the first.
+designs <- compare_d_studies_general(
+  g_pio, object_of_measurement = "p",
+  universe_sizes = c(i = Inf, o = Inf),
+  d_sizes = data.frame(i = c(16, 8, 4), o = c(1, 2, 4)),
+  reference = 1
+)
+plot(designs)
+
+# An occasion costs 10 units and each response 1 unit.
+costs <- compare_d_studies_general(
+  g_pio, object_of_measurement = "p",
+  universe_sizes = c(i = Inf, o = Inf),
+  d_sizes = list(i = c(4, 8, 12, 16), o = c(1, 2, 3)),
+  cost = ~ 10 * o + i * o
+)
+plot(costs, type = "cost")
+
+}
+\seealso{
+\code{\link[=plot.d_study_general]{plot.d_study_general()}} for one D study.
 }

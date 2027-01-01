@@ -180,6 +180,22 @@
   return(result)
 }
 
+# The part of each mean-score component in relative and in absolute error,
+# without the object of measurement. `weights` holds the share of each
+# component in `delta` and `Delta`, the rows named so.
+.error_source_table <- function(d_mean, weights, object_of_measurement, effect_labels) {
+  effects <- setdiff(colnames(d_mean), object_of_measurement)
+  estimates <- d_mean[1, effects]
+  result <- data.frame(
+    effect = effects,
+    effect_label = unname(effect_labels[effects]),
+    delta = unname(weights["delta", effects] * estimates),
+    Delta = unname(weights["Delta", effects] * estimates),
+    row.names = NULL
+  )
+  return(result)
+}
+
 # tau, delta, Delta, G, and Phi from the mean-score components, with the
 # coefficients of each in the components: those of G and Phi are their
 # derivatives, for the delta method. delta_weight gives the share of each
