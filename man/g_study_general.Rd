@@ -37,7 +37,7 @@ complete, balanced data.}
 \item{method}{\code{"reml"} (default), or \code{"anova"} for linear-model estimates
 from the expected mean squares (see ANOVA estimates). For dichotomous
 scores, \code{"ml"} selects maximum likelihood (see Dichotomous scores).
-\code{"bayes"} fits the model of \code{"reml"} by Markov chain Monte Carlo (see
+\code{"bayes"} fits the model of any \code{family} by Markov chain Monte Carlo (see
 Bayesian estimates).}
 
 \item{bayes_options}{For \code{method = "bayes"}, an optional named list of
@@ -82,7 +82,8 @@ effect.}
 level of the credible intervals, the effects with fewer than 5 levels
 (\code{few_levels}), and whether each effect has
 fewer than 3 levels (\code{has_two_levels}).}
-\item{\code{fit}}{The fitted \code{lmer}, \code{glmer}, \code{glmmTMB}, or \code{brms} model.}
+\item{\code{fit}}{The fitted \code{lmer}, \code{glmer}, \code{glmmTMB}, or \code{brms} model. The
+glmmTMB fit of the linear model is of the scores divided by their SD.}
 \item{\code{fit_diagnostics}}{Singularity and convergence information,
 with messages and warnings from the fit. With \code{method = "bayes"}, the
 number of draws, the largest R-hat and smallest effective sample size
@@ -102,7 +103,11 @@ facet has the same number of levels in every cell of the facets it is
 nested within.}
 \item{\code{measures}}{With \code{family = "binomial"} or \code{"ordinal"},
 estimated facet measures and their uncertainty, in logits (see
-Dichotomous scores).}
+Dichotomous scores), with \code{lower} and \code{upper} for \code{method = "bayes"}.}
+\item{\code{fixed_part_draws}}{With \code{method = "bayes"} and
+\code{family = "binomial"} or \code{"ordinal"}, the posterior draws of the logits
+at random effects of zero, a column for each of the fixed \code{cells}, and
+of the thresholds, which are zero for dichotomous scores.}
 \item{\code{parameter_vcov}}{With \code{family = "binomial"} or
 \code{"ordinal"}, the covariance matrix of the SDs of the random effects,
 fixed effects, and ordinal thresholds, in that order.}
@@ -201,11 +206,12 @@ The fixed facets keep their observed conditions in every D study. To fix a
 facet only in the D study, leave it random here and set its sample size
 equal to its universe size in \code{\link[=d_study_general]{d_study_general()}}.
 
-REML for continuous scores is by \code{\link[lme4:lmer]{lme4::lmer()}}. A design with 15 or more
-variance components, the number of persons crossed with three facets, is
+REML for continuous scores is by \code{\link[lme4:lmer]{lme4::lmer()}}. A design with 11 or more
+variance components, or with 7 or more and 10,000 or more scores, is
 fitted by \code{glmmTMB::glmmTMB()} when the glmmTMB package is installed: it
 computes the gradient of the REML criterion, which shortens the search and
-the computation of the standard errors as the number of components grows.
+the computation of the standard errors as the numbers of components and
+scores grow.
 }
 \section{ANOVA estimates}{
 
@@ -386,6 +392,29 @@ follow the conventions under Dichotomous scores. Higher measures indicate
 higher scores.
 }
 
+\section{Bayesian estimates for dichotomous and ordinal scores}{
+
+With \code{family = "binomial"} or \code{"ordinal"}, \code{method = "bayes"} fits the logit
+or cumulative logit model with \code{\link[brms:brm]{brms::brm()}}. Sampling, summaries, and
+\code{bayes_options} are those under Bayesian estimates, with these priors:
+\itemize{
+\item Each standard deviation has a half Student-t prior with 3 degrees of
+freedom and scale \eqn{\pi / \sqrt{3} = 1.814}, the standard deviation of
+the logistic residual.
+\item The grand mean and the thresholds have the default prior of brms, a
+Student-t with 3 degrees of freedom and scale 2.5.
+\item The effects of facets in \code{fixed} are coded by orthonormal contrasts, whose
+coefficients (\code{class = "b"}) have normal priors with standard deviation
+2.5. Every condition then has the same prior, which keeps its logit finite
+when its scores are all in the lowest or all in the highest category.
+}
+
+\code{measures} gives the posterior median, standard deviation, and credible
+interval of each facet main effect, which include the uncertainty of the
+variance components. A component has an \code{NA} standard error when fewer than 3
+levels of its effect have scores other than all lowest or all highest.
+}
+
 \examples{
 # p x i (Brennan, 2001, Table 2.3).
 g_study_general(brennan_p_x_i, design = "p x i")
@@ -468,6 +497,14 @@ g_logit$measures
 # The ratings of Table 3.4, from 1 to 9, with the cumulative logit model.
 if (requireNamespace("glmmTMB", quietly = TRUE)) {
   g_study_general(brennan_p_x_r_in_t, design = "p x (r:t)", family = "ordinal")
+}
+
+# Bayesian estimates of the logit model.
+\dontrun{
+g_study_general(
+  brennan_p_x_i_missing, design = "p x i", family = "binomial",
+  method = "bayes", bayes_options = list(seed = 1)
+)
 }
 
 }

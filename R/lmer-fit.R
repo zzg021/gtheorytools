@@ -44,11 +44,14 @@
   ))
 }
 
-# The number of variance components from which the linear model is fitted by
-# glmmTMB: persons crossed with three facets have 15. glmmTMB minimizes the
+# The linear model is fitted by glmmTMB when it has 11 or more variance
+# components, or 7 or more with 10,000 or more scores. glmmTMB minimizes the
 # REML criterion with its gradient, and lmer without one, so lmer's number of
-# evaluations of the criterion grows faster with the number of components.
-.tmb_reml_components <- 15
+# evaluations of the criterion grows faster with the number of components,
+# and each evaluation takes longer with more scores.
+.by_tmb_reml <- function(n_components, n_scores) {
+  return(n_components >= 11 || (n_components >= 7 && n_scores >= 10000))
+}
 
 # The number of random terms of a model formula.
 .n_random_terms <- function(formula) {
@@ -125,14 +128,16 @@
   return(result)
 }
 
-# glmmTMB by REML for the linear model. Every SD starts at the SD of the
-# scores divided by the square root of the number of components, which
-# divides the variance of the scores equally among them. The smallest
-# variance of the search is that of an SD of `.smallest_factor`, in SDs of the
-# scores.
+# glmmTMB by REML for the linear model, fitted to the scores divided by their
+# SD, so that the search and its stopping rules are the same in every unit of
+# the scores. The fit holds that SD as the attribute `score_sd`. Every SD
+# starts at the square root of 1 over the number of components, which divides
+# the variance of the scores equally among them. The smallest variance of the
+# search is that of an SD of `.smallest_factor`.
 .fit_tmb_reml <- function(formula, model_data, n_random) {
   score_sd <- sd(model_data$score, na.rm = TRUE)
-  start_log_sd <- log(score_sd / sqrt(n_random + 1))
+  model_data$score <- model_data$score / score_sd
+  start_log_sd <- -log(n_random + 1) / 2
   fit <- glmmTMB::glmmTMB(
     formula,
     data = model_data,
@@ -142,19 +147,21 @@
     control = glmmTMB::glmmTMBControl(
       optimizer = .nlminb_variances,
       optCtrl = list(iter.max = 1000, eval.max = 1000),
-      optArgs = list(smallest_variance = (.smallest_factor * score_sd)^2)
+      optArgs = list(smallest_variance = .smallest_factor^2)
     )
   )
+  attr(fit, "score_sd") <- score_sd
   return(fit)
 }
 
-# For the linear model, REML by lmer, or by glmmTMB when the model has at
-# least `.tmb_reml_components` variance components and glmmTMB is installed;
+# For the linear model, REML by lmer, or by glmmTMB when .by_tmb_reml() holds
+# for the model and glmmTMB is installed;
 # for ordinal scores, glmmTMB by maximum likelihood; for dichotomous scores,
 # glmmTMB by REML or glmer by maximum likelihood, with `n_quadrature` points
 # of adaptive Gauss-Hermite quadrature (1 is the Laplace approximation).
 .fit_mixed_model <- function(formula, model_data, family, method, n_quadrature) {
   n_random <- .n_random_terms(formula)
+  n_scores <- sum(!is.na(model_data$score))
   if (family == "ordinal") {
     if (!.has_glmmtmb()) {
       stop("family = \"ordinal\" needs glmmTMB version 1.1.15 or later.", call. = FALSE)
@@ -174,7 +181,7 @@
       nAGQ = n_quadrature,
       control = lme4::glmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 100000))
     )
-  } else if (n_random + 1 >= .tmb_reml_components && .has_glmmtmb()) {
+  } else if (.by_tmb_reml(n_random + 1, n_scores) && .has_glmmtmb()) {
     fit <- .fit_tmb_reml(formula, model_data, n_random)
   } else {
     fit <- lme4::lmer(
@@ -193,13 +200,14 @@
   captured_warnings <- character()
 
   # The linear model is fitted by lmer when glmmTMB is missing, which takes
-  # long with many components; the message appears before the fit starts.
+  # longer; the message appears before the fit starts.
   n_components <- .n_random_terms(formula) + 1
-  if (family == "gaussian" && n_components >= .tmb_reml_components && !.has_glmmtmb()) {
+  n_scores <- sum(!is.na(dat_for_lmer$score))
+  if (family == "gaussian" && .by_tmb_reml(n_components, n_scores) && !.has_glmmtmb()) {
     message(
-      "REML for this design, with ", n_components, " variance components, is by ",
-      "lme4::lmer(). With glmmTMB (version 1.1.15 or later) installed, designs with ",
-      .tmb_reml_components, " or more components are fitted in much less time."
+      "REML for this design, with ", n_components, " variance components and ",
+      n_scores, " scores, is by lme4::lmer(). With glmmTMB (version 1.1.15 or ",
+      "later) installed, it is fitted in less time."
     )
   }
 
@@ -255,9 +263,16 @@
 
 # The covariance of the estimates from the observed information: twice the
 # inverse Hessian of a deviance at its minimum. The Hessian is computed from
-# differences of `gradient`, or of the deviance when it is NULL.
+# differences of `gradient` by optimHess(), or, when it is NULL, of the
+# deviance by numDeriv::hessian(), whose steps are in proportion to the
+# estimates.
 .observed_information_vcov <- function(estimate, deviance_function, gradient = NULL) {
-  hessian <- optimHess(estimate, deviance_function, gradient)
+  if (is.null(gradient)) {
+    hessian <- numDeriv::hessian(deviance_function, estimate)
+    dimnames(hessian) <- list(names(estimate), names(estimate))
+  } else {
+    hessian <- optimHess(estimate, deviance_function, gradient)
+  }
   return(2 * .invert_information(hessian))
 }
 
@@ -276,7 +291,9 @@
 
 # Variance components and their covariance from an lmer fit. The covariance is
 # the inverse observed information of the REML deviance on the SD scale, mapped
-# to the variance scale by the delta method.
+# to the variance scale by the delta method. The Hessian is computed in the
+# SDs divided by the SD of the scores, which gives the same standard errors,
+# relative to the estimates, in every unit of the scores.
 .extract_vc_and_se <- function(fit) {
   vc_raw <- as.data.frame(lme4::VarCorr(fit))
   n_re <- nrow(vc_raw) - 1L
@@ -326,9 +343,15 @@
     dimnames = list(names(vc), names(vc))
   )
 
+  score_sd <- sd(model.frame(fit)$score)
+  standardized_devfun <- function(pars) {
+    return(reml_sd_devfun(pars * score_sd))
+  }
+
   hessian_result <- try(
     {
-      sd_vcov <- .observed_information_vcov(sd_est, reml_sd_devfun)
+      sd_vcov <- score_sd^2 *
+        .observed_information_vcov(sd_est / score_sd, standardized_devfun)
       jacobian <- diag(2 * sd_est)
       jacobian %*% sd_vcov %*% jacobian
     },
@@ -463,9 +486,10 @@
 # block of the inverse Hessian of its criterion, mapped by the delta method.
 # SDs at the zero boundary are left out of the Hessian, where their cross
 # derivatives with the other parameters are zero. For the linear model the
-# residual SD is one of the estimated SDs. For dichotomous and ordinal scores
-# the components are in squared logits, and the logistic residual pi^2 / 3
-# has no sampling variance.
+# residual SD is one of the estimated SDs, and the estimates of the fit, of
+# the scores divided by their SD, are returned to the scale of the scores. For
+# dichotomous and ordinal scores the components are in squared logits, and
+# the logistic residual pi^2 / 3 has no sampling variance.
 .extract_tmb_vc_and_se <- function(fit) {
   parameters <- fit$fit$par
   is_log_sd <- names(parameters) == "theta"
@@ -565,6 +589,12 @@
   is_boundary <- c(at_boundary, residual = FALSE)
   vcov_var[is_boundary, ] <- NA_real_
   vcov_var[, is_boundary] <- NA_real_
+
+  if (is_gaussian) {
+    score_variance <- attr(fit, "score_sd")^2
+    vc <- vc * score_variance
+    vcov_var <- vcov_var * score_variance^2
+  }
 
   se_var <- sqrt(diag(vcov_var))
   names(se_var) <- names(vc)

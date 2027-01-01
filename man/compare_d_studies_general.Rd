@@ -74,8 +74,9 @@ estimates are those of the composite, and a facet nested within the
 variables has a size column for each variable, such as \code{i_a} and
 \code{i_b}. From a G study with \code{method = "bayes"}, the estimates are
 posterior medians, the \code{se_} columns posterior standard deviations, and
-\code{lower_G}, \code{upper_G}, \code{lower_Phi}, and \code{upper_Phi} the bounds of the
-credible intervals; with variables, \code{anova_G} and \code{anova_Phi} are the
+\code{lower_G}, \code{upper_G}, \code{lower_Phi}, and \code{upper_Phi}, with \code{lower_EAP}
+and \code{upper_EAP} where \code{EAP} is defined, the bounds of the credible
+intervals; with variables, \code{anova_G} and \code{anova_Phi} are the
 ANOVA estimates. With \code{reference}, \code{diff_G} and \code{diff_Phi} are the
 coefficients less those of the reference D study, with their
 \code{se_diff_} columns and, with \code{method = "bayes"}, \code{lower_diff_} and
@@ -87,8 +88,9 @@ row for each D study and variable: \code{scenario}, \code{variable}, and the
 same estimates and other columns for that variable.}
 \item{\code{coefficient_draws}, \code{level}}{From a G study with
 \code{method = "bayes"}, a list with the matrix of posterior draws of \code{tau},
-\code{delta}, \code{Delta}, \code{G}, and \code{Phi} of each D study, those of the
-composite with variables, and the level of the credible intervals.}
+\code{delta}, \code{Delta}, \code{G}, \code{Phi}, and, where it is defined, \code{EAP} of each
+D study, those of the composite with variables, and the level of the
+credible intervals.}
 \item{\code{gradients}, \code{vcov_source}}{The derivatives of \code{G},
 \code{Phi}, \code{delta}, and \code{Delta} of each D study with respect to the G-study
 estimates, a matrix for each quantity with a row for each D study, and

@@ -264,9 +264,59 @@ d_ordinal_ip$coefficient_results
 With items nested within persons, all error is specific to the person,
 so $G = \Phi = .65$. EAP reliability is also about .65.
 
+## Bayesian estimates
+
+With 10 persons and 12 items, the two variances are uncertain, and so are
+the coefficients. `method = "bayes"` fits either logit model with `brms`
+(Bürkner, 2017) and computes the D study for each posterior draw. It needs a C++ toolchain, so
+this section shows the code and quotes its results.
+
+```{r fit-pi-bayes, eval = FALSE}
+g_bayes <- g_study_general(
+  brennan_p_x_i,
+  design = "p x i",
+  family = "binomial",
+  method = "bayes",
+  bayes_options = list(seed = 1)
+)
+g_bayes
+g_bayes$measures
+```
+
+The output gives posterior medians and 95% credible intervals. The median
+person variance is 5.5, with an interval from 1.5 to 21.3. The REML estimate
+is 6.0. The `measures` table gives the same summaries for each person and
+item.
+
+By default, each standard deviation has a half Student-t prior with the scale
+of the logistic residual, $\pi/\sqrt{3}$. The `prior` in `bayes_options`
+changes it.
+
+A comparison gives the posterior probability that each test length meets
+a target.
+
+```{r compare-bayes, eval = FALSE}
+comparison_bayes <- compare_d_studies_general(
+  g_bayes,
+  object_of_measurement = "p",
+  universe_sizes = c(i = Inf),
+  d_sizes = list(i = c(6, 12, 18, 24))
+)
+find_d_designs(comparison_bayes, coefficient = "EAP", target = 0.8, probability = 0.9)
+```
+
+For 12 items, the median EAP reliability is .84, with an interval from .68 to
+.90. The probability that it is at least .80 is .76. With 18 items the
+probability is .94, so 18 is the shortest of the four lengths that meets the
+target with probability .90.
+
 ## References
 
 Brennan, R. L. (2001). *Generalizability theory*. Springer.
+
+Bürkner, P.-C. (2017). brms: An R package for Bayesian multilevel models
+using Stan. *Journal of Statistical Software*, *80*(1), 1–28.
+<https://doi.org/10.18637/jss.v080.i01>
 
 Choi, J. (2013). *Advances in combining generalizability theory and item
 response theory* (Doctoral dissertation, University of California,

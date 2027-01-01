@@ -6,7 +6,7 @@
 \alias{gtheorytools-package}
 \title{gtheorytools: Tools for Generalizability Theory}
 \description{
-Estimates variance and covariance components for univariate and multivariate generalizability (G) studies with crossed and nested facets. Computes decision (D) studies and composites with random, finite, or fixed facets, reports standard errors, and compares sample sizes against generalizability (G) or dependability (Phi) targets. Fits logit models for dichotomous scores and cumulative logit models for ordinal scores. For continuous scores, Bayesian estimation gives a D study for each posterior draw.
+Estimates variance and covariance components for univariate and multivariate generalizability (G) studies with crossed and nested facets. Computes decision (D) studies and composites with random, finite, or fixed facets, reports standard errors, and compares sample sizes against generalizability (G) or dependability (Phi) targets. Fits logit models for dichotomous scores and cumulative logit models for ordinal scores. Bayesian estimation gives a D study for each posterior draw.
 }
 \details{
 \itemize{

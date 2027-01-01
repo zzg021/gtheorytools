@@ -67,8 +67,23 @@
   return(c(default_prior[!is_replaced, ], user_prior))
 }
 
-# The priors of a univariate study.
-.brms_prior <- function(user_prior, score_sd) {
+# The priors of a univariate study. The components of dichotomous and ordinal
+# scores are in squared logits, so their scale is the SD of the logistic
+# residual, which is a constant and has no prior. With `has_fixed`, their fixed
+# effects have a normal prior: when the scores of a fixed condition are all in
+# the lowest or all in the highest category, the likelihood does not fall as
+# its logit grows without bound, and a flat prior would leave the posterior
+# improper.
+.brms_prior <- function(user_prior, score_sd, family = "gaussian", has_fixed = FALSE) {
+  if (.latent_response(family)) {
+    default_prior <- brms::set_prior(.sd_prior(sqrt(pi^2 / 3)), class = "sd")
+    if (has_fixed) {
+      default_prior <- c(
+        default_prior, brms::set_prior("normal(0, 2.5)", class = "b")
+      )
+    }
+    return(.add_user_prior(default_prior, user_prior))
+  }
   distribution <- .sd_prior(score_sd)
   default_prior <- c(
     brms::set_prior(distribution, class = "sd"),
@@ -104,26 +119,58 @@
   return(model_data)
 }
 
-# The model of method = "reml" fitted by Markov chain Monte Carlo. `terms`
-# holds the terms of its random effects, and `bayes_options` is the result of
-# .resolve_bayes_options().
-.fit_brms <- function(formula, model_data, terms, bayes_options) {
+# Contrasts of `n` levels with orthonormal columns, each of which sums to zero.
+.orthonormal_contrasts <- function(n) {
+  result <- contr.helmert(n)
+  return(sweep(result, 2, sqrt(colSums(result^2)), "/"))
+}
+
+# The brms family of each family of scores.
+.brms_family <- function(family) {
+  result <- switch(
+    family,
+    gaussian = gaussian(),
+    binomial = brms::bernoulli("logit"),
+    ordinal = brms::cumulative("logit")
+  )
+  return(result)
+}
+
+# The model of the likelihood methods fitted by Markov chain Monte Carlo.
+# `terms` holds the terms of its random effects, `bayes_options` is the result
+# of .resolve_bayes_options(), and `fixed_columns` names the facets fixed in the
+# G study. For dichotomous and ordinal scores these have orthonormal contrasts,
+# with which independent normal priors of the coefficients give every level the
+# same prior; with treatment contrasts the first level would have another.
+.fit_brms <- function(formula, model_data, terms, bayes_options, family = "gaussian",
+                      fixed_columns = character(0)) {
   model_data <- model_data[!is.na(model_data$score), ]
   model_data <- .distinct_brms_levels(model_data, terms)
-  score_sd <- sd(model_data$score)
+  if (.latent_response(family)) {
+    for (column in fixed_columns) {
+      contrasts(model_data[[column]]) <- .orthonormal_contrasts(
+        nlevels(model_data[[column]])
+      )
+    }
+  }
+  # The scores of an ordered factor are its category numbers here.
+  score_sd <- sd(as.numeric(model_data$score))
   .check_score_sd(score_sd)
-  prior <- .brms_prior(bayes_options$prior, score_sd)
-  return(.sample_brms(formula, model_data, prior, bayes_options, "^sd_|^sigma$"))
+  prior <- .brms_prior(bayes_options$prior, score_sd, family, length(fixed_columns) > 0)
+  return(.sample_brms(
+    formula, model_data, prior, bayes_options, "^sd_|^sigma$", .brms_family(family)
+  ))
 }
 
 # A brms model fitted by Markov chain Monte Carlo, with its diagnostics. R-hat
 # and the effective sample size are those of the parameters whose names match
 # `parameter_pattern`.
-.sample_brms <- function(formula, model_data, prior, bayes_options, parameter_pattern) {
+.sample_brms <- function(formula, model_data, prior, bayes_options, parameter_pattern,
+                         family = gaussian()) {
   brm_arguments <- bayes_options[names(bayes_options) != "level"]
   brm_arguments$formula <- formula
   brm_arguments$data <- model_data
-  brm_arguments$family <- gaussian()
+  brm_arguments$family <- family
   brm_arguments$prior <- prior
 
   captured_warnings <- character()
@@ -150,12 +197,19 @@
 
 # Posterior draws of the variance components, one column per effect: the
 # squares of the standard deviations that brms samples. brms names them by the
-# terms of the model formula, such as sd_p:r:t__Intercept for pr:t.
-.variance_component_draws <- function(fit, design) {
+# terms of the model formula, such as sd_p:r:t__Intercept for pr:t. The
+# residual of dichotomous and ordinal scores is pi^2 / 3 in every draw.
+.variance_component_draws <- function(fit, design, family = "gaussian") {
   terms <- unname(design$lmer_terms[design$random_effects])
-  brms_names <- c(paste0("sd_", terms, "__Intercept"), "sigma")
+  brms_names <- paste0("sd_", terms, "__Intercept")
+  if (!.latent_response(family)) {
+    brms_names <- c(brms_names, "sigma")
+  }
   sd_draws <- as.matrix(fit, variable = brms_names)[, brms_names, drop = FALSE]
   result <- sd_draws^2
+  if (.latent_response(family)) {
+    result <- cbind(result, pi^2 / 3)
+  }
   dimnames(result) <- list(NULL, c(design$random_effects, design$residual_effect))
   return(result)
 }
@@ -169,12 +223,63 @@
   return(result)
 }
 
+# Whether each effect of a univariate study has no posterior SD: an effect with
+# 2 levels (see .uses_two_levels()). For dichotomous and ordinal scores, a
+# level whose scores are all in the lowest or all in the highest category is
+# not counted: its likelihood does not fall as its effect grows without
+# bound, so it leaves the tail of the likelihood of the SD as it is without
+# this level.
+.has_two_levels <- function(fit, design, family) {
+  if (!.latent_response(family)) {
+    n_levels <- .n_effect_levels(fit, design)
+    return(!is.na(n_levels) & n_levels <= 2)
+  }
+  model_data <- fit$data
+  category <- as.integer(factor(model_data$score))
+  effects <- c(design$random_effects, design$residual_effect)
+  result <- rep(FALSE, length(effects))
+  names(result) <- effects
+  for (effect in design$random_effects) {
+    facets <- strsplit(design$lmer_terms[[effect]], ":", fixed = TRUE)[[1]]
+    cells <- .cell_index(model_data[facets])
+    all_lowest <- tapply(category == 1, cells, all)
+    all_highest <- tapply(category == max(category), cells, all)
+    result[[effect]] <- sum(!all_lowest & !all_highest) <= 2
+  }
+  return(result)
+}
+
 # The effects with fewer than 5 levels, with their numbers of levels: the
 # data say little about these variances, so their estimates depend on the
 # priors.
 .few_levels <- function(n_levels, effect_labels) {
   has_few <- !is.na(n_levels) & n_levels < 5
   return(paste0(effect_labels[has_few], " (", n_levels[has_few], ")", recycle0 = TRUE))
+}
+
+# Posterior draws of the fixed part of the logit models: `logit` has a column
+# for each cell of the facets fixed in the G study, a row of `cells`, or one
+# column without them, with the logit at random effects of zero; `thresholds`
+# has a column for each threshold. As in .eap_reliability(), the threshold of
+# dichotomous scores is zero, and the location of ordinal scores is in the
+# thresholds. `observed_design` holds the levels of the data in the rows of
+# the fit, whose own levels can be numbers (see .distinct_brms_levels()).
+.fixed_part_draws <- function(fit, design, fixed_facets, family, observed_design) {
+  first_scores <- 1
+  if (length(fixed_facets) > 0) {
+    first_scores <- which(!duplicated(observed_design[fixed_facets]))
+  }
+  logit <- unname(brms::posterior_linpred(
+    fit, newdata = fit$data[first_scores, , drop = FALSE], re_formula = NA
+  ))
+  thresholds <- matrix(0, nrow(logit), 1)
+  if (family == "ordinal") {
+    thresholds <- unname(as.matrix(fit, variable = "^b_Intercept\\[", regex = TRUE))
+  }
+  return(list(
+    logit = logit, thresholds = thresholds,
+    cells = observed_design[first_scores, fixed_facets, drop = FALSE]
+  ))
 }
 
 # The priors of a fit, as brms used them.

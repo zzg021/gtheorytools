@@ -47,9 +47,9 @@ error SD, the column \code{sigma_delta} or \code{sigma_Delta} gives it. With
 of meeting the target. For a comparison with a cost, \code{efficient} marks
 the efficient designs. With \code{budget}, \code{diff_best} and \code{se_diff_best}
 are the difference from the best design within the budget and its
-standard error, which is \code{NA} for \code{"EAP"} and \code{"Phi_lambda"}; from a G
-study with \code{method = "bayes"}, \code{diff_best} is the posterior median of
-the difference, with \code{lower_diff_best} and \code{upper_diff_best}.}
+standard error, which is \code{NA} for \code{"Phi_lambda"} and, by REML or maximum
+likelihood, for \code{"EAP"}; from a G study with \code{method = "bayes"},
+\code{diff_best} is the posterior median of the difference, with \code{lower_diff_best} and \code{upper_diff_best}.}
 \item{\code{limits}}{The rows of \code{comparison$scenarios} with a sample
 size of \code{Inf}, which are limits and not designs, with the same columns
 and \code{meets_target}. A target that a limit does not meet is not reached

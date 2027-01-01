@@ -130,16 +130,20 @@
   return(NA_real_)
 }
 
-# The columns of a comparison that hold the credible intervals of G and Phi
-# and, with variables, their ANOVA estimates. Each value is the column of the
-# table of coefficients that it comes from.
-.draw_columns <- function(multivariate) {
+# The columns of a comparison that hold the credible intervals of G, Phi, and,
+# with `has_eap`, EAP and, with variables, the ANOVA estimates of G and Phi.
+# Each value is the column of the table of coefficients that it comes from.
+.draw_columns <- function(multivariate, has_eap) {
   sources <- c(lower = "lower", upper = "upper")
   if (multivariate) {
     sources <- c(sources, anova = "anova_estimate")
   }
-  result <- rep(sources, times = 2)
-  names(result) <- paste0(names(sources), "_", rep(c("G", "Phi"), each = length(sources)))
+  coefficients <- c("G", "Phi")
+  if (has_eap) {
+    coefficients <- c(coefficients, "EAP")
+  }
+  result <- rep(sources, times = length(coefficients))
+  names(result) <- paste0(names(sources), "_", rep(coefficients, each = length(sources)))
   return(result)
 }
 
@@ -235,7 +239,9 @@
     if (error_sd) {
       draws <- sqrt(draws)
     }
-    difference_draws <- matrix(draws[, 1] - draws[, 2], ncol = 1)
+    # The draws not used for the EAP reliability are NA in every D study.
+    difference <- draws[, 1] - draws[, 2]
+    difference_draws <- cbind(difference[!is.na(difference)])
     without_sd <- error_sd && anyNA(comparison$scenarios[[paste0("se_", quantity)]][pair])
     result[] <- unlist(.draw_table(difference_draws, comparison$level, without_sd))
     return(result)
@@ -274,7 +280,7 @@
     columns <- c(columns, "lower_diff_", "upper_diff_")
   }
   differences <- matrix(NA_real_, length(rows), length(columns))
-  if (quantity %in% c("EAP", "Phi_lambda")) {
+  if (quantity %in% c("EAP", "Phi_lambda") && is.null(comparison$coefficient_draws)) {
     differences[valid, 1] <- values[valid] - values[reference[valid]]
   } else {
     differences[valid & rows == reference, ] <- 0
@@ -387,8 +393,9 @@
 #'     variables has a size column for each variable, such as `i_a` and
 #'     `i_b`. From a G study with `method = "bayes"`, the estimates are
 #'     posterior medians, the `se_` columns posterior standard deviations, and
-#'     `lower_G`, `upper_G`, `lower_Phi`, and `upper_Phi` the bounds of the
-#'     credible intervals; with variables, `anova_G` and `anova_Phi` are the
+#'     `lower_G`, `upper_G`, `lower_Phi`, and `upper_Phi`, with `lower_EAP`
+#'     and `upper_EAP` where `EAP` is defined, the bounds of the credible
+#'     intervals; with variables, `anova_G` and `anova_Phi` are the
 #'     ANOVA estimates. With `reference`, `diff_G` and `diff_Phi` are the
 #'     coefficients less those of the reference D study, with their
 #'     `se_diff_` columns and, with `method = "bayes"`, `lower_diff_` and
@@ -400,8 +407,9 @@
 #'     same estimates and other columns for that variable.}
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
 #'     `method = "bayes"`, a list with the matrix of posterior draws of `tau`,
-#'     `delta`, `Delta`, `G`, and `Phi` of each D study, those of the
-#'     composite with variables, and the level of the credible intervals.}
+#'     `delta`, `Delta`, `G`, `Phi`, and, where it is defined, `EAP` of each
+#'     D study, those of the composite with variables, and the level of the
+#'     credible intervals.}
 #'   \item{\code{gradients}, \code{vcov_source}}{The derivatives of `G`,
 #'     `Phi`, `delta`, and `Delta` of each D study with respect to the G-study
 #'     estimates, a matrix for each quantity with a row for each D study, and
@@ -566,7 +574,8 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
   vcov_source$method <- g_study_result$method
   vcov_source$sample_sizes <- g_study_result$sample_sizes
   vcov_source$grand_mean <- g_study_result$grand_mean
-  if (!is.null(g_study_result$scores)) {
+  # Ordered categories have no mean.
+  if (is.numeric(g_study_result$scores)) {
     vcov_source$grand_mean <- mean(g_study_result$scores)
   }
   vcov_source$variable_levels <- g_study_result$variable_levels
@@ -597,7 +606,7 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
   draw_columns <- NULL
   if (has_draws) {
     coefficient_draws <- vector("list", n_candidates)
-    draw_columns <- .draw_columns(multivariate)
+    draw_columns <- .draw_columns(multivariate, has_eap)
     for (column in names(draw_columns)) {
       scenarios[[column]] <- rep(NA_real_, n_candidates)
     }
@@ -764,7 +773,7 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
   if (!is.null(x$coefficient_draws)) {
     shown <- c(
       "G", "lower_G", "upper_G", "anova_G", "Phi", "lower_Phi", "upper_Phi", "anova_Phi",
-      "cost"
+      "EAP", "lower_EAP", "upper_EAP", "cost"
     )
     columns <- c("scenario", facets, intersect(shown, names(x$scenarios)))
   }
@@ -773,7 +782,11 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
   }
   print(x$scenarios[, columns, drop = FALSE], digits = digits, row.names = row.names, ...)
   if (!is.null(x$coefficient_draws)) {
-    cat("G and Phi are posterior medians, with ", 100 * x$level,
+    shown <- "G and Phi"
+    if ("EAP" %in% names(x$scenarios)) {
+      shown <- "G, Phi, and EAP"
+    }
+    cat(shown, " are posterior medians, with ", 100 * x$level,
         "% equal-tailed credible intervals.\n", sep = "")
   }
   if ("anova_G" %in% names(x$scenarios)) {
@@ -896,9 +909,9 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
 #'     of meeting the target. For a comparison with a cost, `efficient` marks
 #'     the efficient designs. With `budget`, `diff_best` and `se_diff_best`
 #'     are the difference from the best design within the budget and its
-#'     standard error, which is `NA` for `"EAP"` and `"Phi_lambda"`; from a G
-#'     study with `method = "bayes"`, `diff_best` is the posterior median of
-#'     the difference, with `lower_diff_best` and `upper_diff_best`.}
+#'     standard error, which is `NA` for `"Phi_lambda"` and, by REML or maximum
+#'     likelihood, for `"EAP"`; from a G study with `method = "bayes"`,
+#'     `diff_best` is the posterior median of the difference, with `lower_diff_best` and `upper_diff_best`.}
 #'   \item{\code{limits}}{The rows of `comparison$scenarios` with a sample
 #'     size of `Inf`, which are limits and not designs, with the same columns
 #'     and `meets_target`. A target that a limit does not meet is not reached
@@ -1025,6 +1038,7 @@ find_d_designs <- function(comparison, coefficient, target = NULL, probability =
     values <- rep(NA_real_, nrow(scenarios))
     for (i in which(scenarios$status != "error")) {
       draws <- comparison$coefficient_draws[[i]][, coefficient]
+      draws <- draws[!is.na(draws)]
       if (error_sd) {
         draws <- sqrt(draws)
       }

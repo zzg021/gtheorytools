@@ -34,8 +34,10 @@ importFrom(methods,
   new
 )
 importFrom(stats,
+  "contrasts<-",
   as.formula,
   binomial,
+  contr.helmert,
   cov,
   dnorm,
   dt,

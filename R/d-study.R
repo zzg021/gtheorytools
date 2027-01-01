@@ -28,6 +28,14 @@
   return(result)
 }
 
+# Posterior draws of the components times a matrix of coefficients, with the
+# logistic residual, a part of the components in `residual`, set apart:
+# it adds `residual_after` to every draw. Both are zero for continuous scores.
+.scale_draws <- function(draws, coefficients, residual, residual_after) {
+  result <- sweep(draws, 2, residual) %*% coefficients
+  return(sweep(result, 2, residual_after, "+"))
+}
+
 # The D-study steps that do not depend on d_sizes: checks on the G-study
 # result, object of measurement, universe sizes, and design; recoding; and the
 # single-observation components. compare_d_studies_general() runs them once
@@ -103,7 +111,7 @@
   single_obs_draws <- NULL
   without_sd <- NULL
   if (!is.null(draws)) {
-    single_obs_draws <- draws %*% t(weights)
+    single_obs_draws <- .scale_draws(draws, t(weights), latent_residual, latent_residual)
     single_obs[1, ] <- .draw_medians(single_obs_draws)
     without_sd <- .uses_two_levels(weights %*% recoded$weights, has_two_levels)
     single_obs_cov <- .draw_vcov(single_obs_draws, without_sd)
@@ -278,8 +286,14 @@
     )
     if (!is.null(rows) && !is.null(draws)) {
       errors <- rows$quantity
-      size_draws <- (draws %*% t(decreasing_weights[errors, , drop = FALSE])) /
-        (draws %*% t(rest_weights[errors, , drop = FALSE]))
+      decreasing_draws <- .scale_draws(
+        draws, t(decreasing_weights[errors, , drop = FALSE]), prepared$latent_residual,
+        residual[errors, 1]
+      )
+      rest_draws <- .scale_draws(
+        draws, t(rest_weights[errors, , drop = FALSE]), prepared$latent_residual, 0
+      )
+      size_draws <- decreasing_draws / rest_draws
       uses_component <- decreasing_weights[errors, , drop = FALSE] != 0 |
         rest_weights[errors, , drop = FALSE] != 0
       rows <- data.frame(
@@ -334,7 +348,12 @@
   d_mean_cov <- NULL
   d_mean_draws <- NULL
   if (!is.null(prepared$single_obs_draws)) {
-    d_mean_draws <- sweep(prepared$single_obs_draws, 2, multiplier[colnames(d_mean)], "*")
+    scaling <- diag(multiplier[colnames(d_mean)], nrow = ncol(d_mean))
+    dimnames(scaling) <- list(colnames(d_mean), colnames(d_mean))
+    d_mean_draws <- .scale_draws(
+      prepared$single_obs_draws, scaling, prepared$latent_residual,
+      prepared$latent_residual * residual_multiplier
+    )
     without_sd <- prepared$without_sd & multiplier[colnames(d_mean)] != 0
     if (!comparison) {
       d_mean_cov <- .draw_vcov(d_mean_draws, without_sd)
@@ -390,9 +409,18 @@
   }
   eap_note <- NULL
   if (.has_eap_reliability(g_study_result)) {
-    eap_row <- .eap_coefficient(
-      g_study_result, object_of_measurement, d_values, prepared$se_available
-    )
+    if (is.null(coefficient_draws)) {
+      eap_row <- .eap_coefficient(
+        g_study_result, object_of_measurement, d_values, prepared$se_available
+      )
+    } else {
+      eap_draws <- .eap_draws(g_study_result, object_of_measurement, d_values)
+      coefficient_draws <- cbind(coefficient_draws, EAP = eap_draws)
+      eap_row <- data.frame(
+        quantity = "EAP",
+        .draw_table(cbind(eap_draws[!is.na(eap_draws)]), prepared$level, FALSE)
+      )
+    }
     coefficient_results <- rbind(coefficient_results, eap_row)
     eap_note <- .eap_note(g_study_result, object_of_measurement)
   }
@@ -657,6 +685,12 @@
 #' `EAP` is the reliability of the estimate read from a table of total
 #' scores.
 #'
+#' From a G study with `method = "bayes"`, `EAP` is computed at the parameters
+#' of each posterior draw. With random items, each draw averages 20 forms. For
+#' ordinal scores, `EAP` uses 1000 evenly spaced draws, and the others are `NA`
+#' in `coefficient_draws`. With 20 items in four categories this takes about
+#' half a minute for each D study.
+#'
 #' @returns An object of class `d_study_general`, a list with the following
 #'   elements:
 #' \describe{
@@ -668,7 +702,8 @@
 #'     the bounds of the credible intervals, `lower` and `upper`.}
 #'   \item{\code{coefficient_draws}, \code{level}}{From a G study with
 #'     `method = "bayes"`, the matrix of posterior draws of `tau`, `delta`,
-#'     `Delta`, `G`, and `Phi`, and the level of the credible intervals.}
+#'     `Delta`, `G`, and `Phi`, and of `EAP` where it is defined, and the level
+#'     of the credible intervals.}
 #'   \item{\code{precision_results}}{A data frame with estimates and standard
 #'     errors of the error SDs `sigma(delta)` and `sigma(Delta)`, the
 #'     signal-noise ratios `S/N(delta)` and `S/N(Delta)`, and the

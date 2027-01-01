@@ -61,7 +61,8 @@ components give posterior medians, posterior standard deviations, and
 the bounds of the credible intervals, \code{lower} and \code{upper}.}
 \item{\code{coefficient_draws}, \code{level}}{From a G study with
 \code{method = "bayes"}, the matrix of posterior draws of \code{tau}, \code{delta},
-\code{Delta}, \code{G}, and \code{Phi}, and the level of the credible intervals.}
+\code{Delta}, \code{G}, and \code{Phi}, and of \code{EAP} where it is defined, and the level
+of the credible intervals.}
 \item{\code{precision_results}}{A data frame with estimates and standard
 errors of the error SDs \code{sigma(delta)} and \code{sigma(Delta)}, the
 signal-noise ratios \code{S/N(delta)} and \code{S/N(Delta)}, and the
@@ -314,6 +315,12 @@ per person.
 For ordinal scores, the total is the sum of the category numbers, and
 \code{EAP} is the reliability of the estimate read from a table of total
 scores.
+
+From a G study with \code{method = "bayes"}, \code{EAP} is computed at the parameters
+of each posterior draw. With random items, each draw averages 20 forms. For
+ordinal scores, \code{EAP} uses 1000 evenly spaced draws, and the others are \code{NA}
+in \code{coefficient_draws}. With 20 items in four categories this takes about
+half a minute for each D study.
 }
 
 \examples{

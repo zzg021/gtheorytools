@@ -43,8 +43,9 @@
 #' @importFrom ggplot2 .data
 #' @importFrom grDevices colorRampPalette
 #' @importFrom methods is new
-#' @importFrom stats as.formula binomial cov dnorm dt formula gaussian median
-#'   model.frame nlminb optimHess plogis qnorm quantile sd sigma terms vcov
+#' @importFrom stats as.formula binomial contr.helmert contrasts<- cov dnorm dt
+#'   formula gaussian median model.frame nlminb optimHess plogis qnorm quantile
+#'   sd sigma terms vcov
 #' @importFrom utils combn modifyList
 #' @keywords internal
 "_PACKAGE"

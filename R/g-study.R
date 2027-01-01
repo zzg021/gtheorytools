@@ -373,7 +373,7 @@
 #' @param method `"reml"` (default), or `"anova"` for linear-model estimates
 #'   from the expected mean squares (see ANOVA estimates). For dichotomous
 #'   scores, `"ml"` selects maximum likelihood (see Dichotomous scores).
-#'   `"bayes"` fits the model of `"reml"` by Markov chain Monte Carlo (see
+#'   `"bayes"` fits the model of any `family` by Markov chain Monte Carlo (see
 #'   Bayesian estimates).
 #' @param bayes_options For `method = "bayes"`, an optional named list of
 #'   arguments of [brms::brm()], such as `list(iter = 8000, seed = 1)`, and of
@@ -421,11 +421,12 @@
 #' facet only in the D study, leave it random here and set its sample size
 #' equal to its universe size in [d_study_general()].
 #'
-#' REML for continuous scores is by [lme4::lmer()]. A design with 15 or more
-#' variance components, the number of persons crossed with three facets, is
+#' REML for continuous scores is by [lme4::lmer()]. A design with 11 or more
+#' variance components, or with 7 or more and 10,000 or more scores, is
 #' fitted by `glmmTMB::glmmTMB()` when the glmmTMB package is installed: it
 #' computes the gradient of the REML criterion, which shortens the search and
-#' the computation of the standard errors as the number of components grows.
+#' the computation of the standard errors as the numbers of components and
+#' scores grow.
 #'
 #' @section ANOVA estimates:
 #' With `method = "anova"`, the variance components solve the expected mean
@@ -594,6 +595,26 @@
 #' follow the conventions under Dichotomous scores. Higher measures indicate
 #' higher scores.
 #'
+#' @section Bayesian estimates for dichotomous and ordinal scores:
+#' With `family = "binomial"` or `"ordinal"`, `method = "bayes"` fits the logit
+#' or cumulative logit model with [brms::brm()]. Sampling, summaries, and
+#' `bayes_options` are those under Bayesian estimates, with these priors:
+#'
+#' - Each standard deviation has a half Student-t prior with 3 degrees of
+#'   freedom and scale \eqn{\pi / \sqrt{3} = 1.814}, the standard deviation of
+#'   the logistic residual.
+#' - The grand mean and the thresholds have the default prior of brms, a
+#'   Student-t with 3 degrees of freedom and scale 2.5.
+#' - The effects of facets in `fixed` are coded by orthonormal contrasts, whose
+#'   coefficients (`class = "b"`) have normal priors with standard deviation
+#'   2.5. Every condition then has the same prior, which keeps its logit finite
+#'   when its scores are all in the lowest or all in the highest category.
+#'
+#' `measures` gives the posterior median, standard deviation, and credible
+#' interval of each facet main effect, which include the uncertainty of the
+#' variance components. A component has an `NA` standard error when fewer than 3
+#' levels of its effect have scores other than all lowest or all highest.
+#'
 #' @returns An object of class `g_study_general`, a list with the following
 #'   elements:
 #' \describe{
@@ -621,7 +642,8 @@
 #'     level of the credible intervals, the effects with fewer than 5 levels
 #'     (\code{few_levels}), and whether each effect has
 #'     fewer than 3 levels (\code{has_two_levels}).}
-#'   \item{\code{fit}}{The fitted `lmer`, `glmer`, `glmmTMB`, or `brms` model.}
+#'   \item{\code{fit}}{The fitted `lmer`, `glmer`, `glmmTMB`, or `brms` model. The
+#'     glmmTMB fit of the linear model is of the scores divided by their SD.}
 #'   \item{\code{fit_diagnostics}}{Singularity and convergence information,
 #'     with messages and warnings from the fit. With `method = "bayes"`, the
 #'     number of draws, the largest R-hat and smallest effective sample size
@@ -641,7 +663,11 @@
 #'     nested within.}
 #'   \item{\code{measures}}{With `family = "binomial"` or `"ordinal"`,
 #'     estimated facet measures and their uncertainty, in logits (see
-#'     Dichotomous scores).}
+#'     Dichotomous scores), with `lower` and `upper` for `method = "bayes"`.}
+#'   \item{\code{fixed_part_draws}}{With `method = "bayes"` and
+#'     `family = "binomial"` or `"ordinal"`, the posterior draws of the logits
+#'     at random effects of zero, a column for each of the fixed `cells`, and
+#'     of the thresholds, which are zero for dichotomous scores.}
 #'   \item{\code{parameter_vcov}}{With `family = "binomial"` or
 #'     `"ordinal"`, the covariance matrix of the SDs of the random effects,
 #'     fixed effects, and ordinal thresholds, in that order.}
@@ -802,6 +828,14 @@
 #'   g_study_general(brennan_p_x_r_in_t, design = "p x (r:t)", family = "ordinal")
 #' }
 #'
+#' # Bayesian estimates of the logit model.
+#' \dontrun{
+#' g_study_general(
+#'   brennan_p_x_i_missing, design = "p x i", family = "binomial",
+#'   method = "bayes", bayes_options = list(seed = 1)
+#' )
+#' }
+#'
 #' @export
 g_study_general <- function(data, design, facets = NULL, score_column = "score",
                             fixed = NULL, method = c("reml", "anova", "ml", "bayes"),
@@ -811,9 +845,6 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
   family <- match.arg(family)
   if (family == "gaussian" && method == "ml") {
     stop("method = \"ml\" is for family = \"binomial\" or \"ordinal\".", call. = FALSE)
-  }
-  if (method == "bayes" && family != "gaussian") {
-    stop("method = \"bayes\" is for continuous scores: omit family.", call. = FALSE)
   }
   if (family != "gaussian" && (!is.null(variables) || method == "anova")) {
     stop(
@@ -874,11 +905,12 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
   }
   fitted_effects <- c(design$random_effects, design$residual_effect)
 
-  # Binomial models with fixed facets or one random effect use ML.
-  # Ordinal models always use ML.
-  if (family == "ordinal" ||
-      (family == "binomial" &&
-         (length(fixed_facets) > 0 || length(design$random_effects) == 1))) {
+  # Of the likelihood methods, binomial models with fixed facets or one random
+  # effect use ML, and ordinal models always do.
+  if (method != "bayes" &&
+      (family == "ordinal" ||
+         (family == "binomial" &&
+            (length(fixed_facets) > 0 || length(design$random_effects) == 1)))) {
     method <- "ml"
   }
   formula <- NULL
@@ -906,7 +938,10 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     }
     if (method == "bayes") {
       terms <- design$lmer_terms[design$random_effects]
-      fit_result <- .fit_brms(formula, model_data, terms, bayes_options)
+      fit_result <- .fit_brms(
+        formula, model_data, terms, bayes_options, family,
+        unname(design$model_names[fixed_facets])
+      )
     } else {
       fit_result <- .fit_lmer_with_diagnostics(
         formula, model_data, family, method, n_quadrature
@@ -915,9 +950,9 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     fit <- fit_result$fit
     fit_diagnostics <- fit_result$diagnostics
     if (method == "bayes") {
-      draws <- .variance_component_draws(fit, design)
+      draws <- .variance_component_draws(fit, design, family)
       n_levels <- .n_effect_levels(fit, design)
-      has_two_levels <- !is.na(n_levels) & n_levels <= 2
+      has_two_levels <- .has_two_levels(fit, design, family)
       vcov <- .draw_vcov(draws, has_two_levels)
       components <- list(vc = .draw_medians(draws), se = sqrt(diag(vcov)), vcov = vcov)
       fitted_labels <- effect_labels[match(fitted_effects, effect_names)]
@@ -950,7 +985,15 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
   }
 
   measures <- NULL
-  if (family != "gaussian") {
+  fixed_part_draws <- NULL
+  if (family != "gaussian" && method == "bayes") {
+    fixed_part_draws <- .fixed_part_draws(
+      fit, design, fixed_facets, family, observed_design
+    )
+    measures <- .posterior_measures(
+      fit, design, fixed_facets, observed_design, fixed_part_draws, bayes_options$level
+    )
+  } else if (family != "gaussian") {
     measures <- .facet_measures(fit, design, fixed_facets)
   }
 
@@ -985,12 +1028,13 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     standard_error = unname(reported$se[effect_names]),
     row.names = NULL
   )
-  # The residual of the logit models is the constant pi^2 / 3.
-  if (family != "gaussian") {
-    vc_table$standard_error[vc_table$effect == design$residual_effect] <- NA_real_
-  }
   if (method == "bayes") {
     vc_table <- .add_intervals(vc_table, reported_draws, bayes_options$level)
+  }
+  # The residual of the logit models is the constant pi^2 / 3.
+  if (family != "gaussian") {
+    uncertainty <- intersect(c("standard_error", "lower", "upper"), names(vc_table))
+    vc_table[vc_table$effect == design$residual_effect, uncertainty] <- NA_real_
   }
 
   # variance_component holds the fitted components, the input to
@@ -1018,6 +1062,7 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     measures = measures,
     parameter_vcov = components$parameter_vcov,
     variance_component_draws = draws,
+    fixed_part_draws = fixed_part_draws,
     bayes_settings = bayes_settings
   )
   class(result) <- "g_study_general"
@@ -1083,11 +1128,15 @@ print.g_study_general <- function(x, ..., digits = 7) {
     cat("Model formula:\n")
     cat(paste(deparse(x$formula, width.cutoff = 500), collapse = "\n"), "\n", sep = "")
     if (.latent_response(x$family)) {
-      estimation <- c(reml = "REML", ml = "maximum likelihood")
+      estimation <- c(reml = "REML", ml = "maximum likelihood", bayes = "Bayesian")
       cat("Estimation: ", estimation[[x$method]], "\n", sep = "")
     }
     if (x$method == "bayes") {
-      cat("\nPriors, truncated at zero for sd and sigma:\n")
+      truncated <- "sd and sigma"
+      if (.latent_response(x$family)) {
+        truncated <- "sd"
+      }
+      cat("\nPriors, truncated at zero for ", truncated, ":\n", sep = "")
       print(x$bayes_settings$prior, row.names = FALSE)
     }
     return(invisible(NULL))
@@ -1111,6 +1160,10 @@ print.g_study_general <- function(x, ..., digits = 7) {
     if (any(x$bayes_settings$has_two_levels)) {
       cat("A component that uses an effect with fewer than 3 levels has an NA standard\n")
       cat("error: its posterior SD is infinite or unstable.\n")
+      if (.latent_response(x$family)) {
+        cat("Levels whose scores are all in the lowest or all in the highest category\n")
+        cat("are not counted.\n")
+      }
     }
     .print_brms_fit_diagnostics(x$fit_diagnostics)
     return(invisible(NULL))

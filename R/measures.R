@@ -1,9 +1,13 @@
-# Facet measures in logits: conditional modes and SDs for random effects
-# with one primary index (p, i, i:h), and centered estimates and SEs for
-# fixed facets.
-.facet_measures <- function(fit, design, fixed_facets) {
+# The random effects with one primary index (p, i, i:h), which have measures.
+.main_effects <- function(design) {
   primary_indices <- sub(":.*$", "", design$random_effects)
-  main_effects <- design$random_effects[nchar(primary_indices) == 1]
+  return(design$random_effects[nchar(primary_indices) == 1])
+}
+
+# Facet measures in logits: conditional modes and SDs for random main effects,
+# and centered estimates and SEs for fixed facets.
+.facet_measures <- function(fit, design, fixed_facets) {
+  main_effects <- .main_effects(design)
   main_terms <- unname(design$lmer_terms[main_effects])
   if (inherits(fit, "glmmTMB")) {
     modes <- .tmb_conditional_modes(fit, main_terms)
@@ -21,8 +25,11 @@
     fixed_measures <- .fixed_facet_measures(fit, design, fixed_facets)
     result <- rbind(result, fixed_measures)
   }
+  return(.label_measures(result, design))
+}
 
-  # In the order of the effects of the design
+# The measures in the order of the effects of the design, with their labels.
+.label_measures <- function(result, design) {
   result <- result[order(match(result$effect, names(design$lmer_terms))), ]
   effect_labels <- vapply(
     unique(result$effect), .effect_label, character(1), facet_columns = design$facet_columns
@@ -30,10 +37,61 @@
   result <- data.frame(
     effect = result$effect,
     effect_label = unname(effect_labels[result$effect]),
-    result[c("level", "measure", "standard_error")],
+    result[setdiff(names(result), "effect")],
     row.names = NULL
   )
   return(result)
+}
+
+# Facet measures from posterior draws: the medians, SDs, and credible
+# intervals of the random main effects, and of the logits of each level of a
+# fixed facet less their mean. `observed_design` holds the levels of the data
+# in the rows of the fit, and `fixed_part` is that of .fixed_part_draws().
+.posterior_measures <- function(fit, design, fixed_facets, observed_design,
+                                fixed_part, level) {
+  effect_draws <- brms::ranef(fit, summary = FALSE)
+  tables <- list()
+  for (effect in .main_effects(design)) {
+    term <- design$lmer_terms[[effect]]
+    draws <- effect_draws[[term]][, , "Intercept"]
+    # brms names a level by joining the levels of its facets in the fit with
+    # "_"; the measures name it by the levels in the data, joined with ":".
+    facets <- strsplit(term, ":", fixed = TRUE)[[1]]
+    fitted_names <- do.call(paste, c(unname(as.list(fit$data[facets])), sep = "_"))
+    data_facets <- names(design$model_names)[match(facets, design$model_names)]
+    data_names <- do.call(
+      paste, c(unname(as.list(observed_design[data_facets])), sep = ":")
+    )
+    first_score <- match(colnames(draws), fitted_names)
+    tables[[effect]] <- data.frame(
+      effect = effect, level = data_names[first_score],
+      .measure_table(draws, level)
+    )
+  }
+  for (facet in fixed_facets) {
+    cell_levels <- fixed_part$cells[[facet]]
+    cell_weights <- .fixed_cell_weights(cell_levels)
+    tables[[facet]] <- data.frame(
+      effect = facet, level = levels(cell_levels),
+      .measure_table(fixed_part$logit %*% t(cell_weights), level)
+    )
+  }
+  return(.label_measures(do.call(rbind, unname(tables)), design))
+}
+
+# The summaries of the draws of a set of measures, one column per level.
+.measure_table <- function(draws, level) {
+  result <- .draw_table(draws, level, rep(FALSE, ncol(draws)))
+  names(result)[names(result) == "estimate"] <- "measure"
+  return(result)
+}
+
+# The weights of the cells of the fixed facets in the measures of one of
+# them: row l averages the cells of level l and subtracts the mean of all
+# cells. `cell_levels` holds the level of that facet in each cell.
+.fixed_cell_weights <- function(cell_levels) {
+  result <- outer(levels(cell_levels), as.character(cell_levels), `==`)
+  return(result / rowSums(result) - 1 / length(cell_levels))
 }
 
 # The conditional modes of the random terms in `main_terms` of a glmmTMB fit,
@@ -89,14 +147,11 @@
 
   rows <- vector("list", length(fixed_facets))
   for (k in seq_along(fixed_facets)) {
-    levels_of_facet <- levels(cells[[fixed_columns[k]]])
-    # Row l averages the cells of level l and subtracts the mean of all cells.
-    cell_weights <- outer(levels_of_facet, as.character(cells[[fixed_columns[k]]]), `==`)
-    cell_weights <- cell_weights / rowSums(cell_weights) - 1 / nrow(cells)
-    combination <- cell_weights %*% cell_design
+    cell_levels <- cells[[fixed_columns[k]]]
+    combination <- .fixed_cell_weights(cell_levels) %*% cell_design
     rows[[k]] <- data.frame(
       effect = fixed_facets[k],
-      level = levels_of_facet,
+      level = levels(cell_levels),
       measure = as.vector(combination %*% beta),
       standard_error = sqrt(rowSums((combination %*% beta_vcov) * combination))
     )

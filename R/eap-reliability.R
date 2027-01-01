@@ -65,31 +65,31 @@
 # form per row of a matrix. The threshold of dichotomous scores is zero, so
 # logit P(X_i = 1 | theta) = theta + item_logit_i, and their total is
 # sufficient for theta: E[theta | total] is then the posterior mean given the
-# scores. The integrals over theta are sums over a grid of 0.05 SD, which
-# resolves the posterior of theta for reliabilities up to .998.
-.eap_reliability <- function(sd, item_logit, thresholds) {
+# scores. The integrals over theta are sums over a grid with steps of `step`
+# SDs: 0.05 resolves the posterior of theta for reliabilities up to .998, and
+# 0.1 up to .99.
+.eap_reliability <- function(sd, item_logit, thresholds, step = 0.05) {
   form_logit <- rbind(item_logit, deparse.level = 0)
   # A person variance at the zero boundary leaves nothing to predict.
   if (sd == 0) {
     return(numeric(nrow(form_logit)))
   }
-  z <- seq(-8, 8, by = 0.05)
-  mass <- 0.05 * dnorm(z)
+  z <- seq(-8, 8, by = step)
+  mass <- step * dnorm(z)
   theta <- sd * z
   # One threshold: P(X_i = 1 | theta) = plogis(theta + item_logit_i - threshold)
   if (length(thresholds) == 1L) {
     joint <- .dichotomous_joint(theta, mass, form_logit - thresholds)
   } else {
-    n_totals <- ncol(form_logit) * length(thresholds) + 1L
-    joint <- array(0, c(length(theta), nrow(form_logit), n_totals))
-    for (f in seq_len(nrow(form_logit))) {
-      item_prob <- vector("list", ncol(form_logit))
-      for (i in seq_len(ncol(form_logit))) {
-        cumulative <- plogis(outer(-theta - form_logit[f, i], thresholds, `+`))
-        item_prob[[i]] <- cbind(cumulative, 1) - cbind(0, cumulative)
-      }
-      joint[, f, ] <- mass * .total_distribution(item_prob)
+    # The rows of the matrices are the values of theta within each form.
+    item_prob <- vector("list", ncol(form_logit))
+    for (i in seq_len(ncol(form_logit))) {
+      eta <- as.vector(outer(theta, form_logit[, i], `+`))
+      cumulative <- plogis(outer(-eta, thresholds, `+`))
+      item_prob[[i]] <- cbind(cumulative, 1) - cbind(0, cumulative)
     }
+    joint <- mass * .total_distribution(item_prob)
+    dim(joint) <- c(length(theta), nrow(form_logit), ncol(joint))
   }
   # Form by total
   total_prob <- colSums(joint)
@@ -246,13 +246,80 @@
 
   standard_error <- NA_real_
   if (se_available) {
-    gradient <- numDeriv::grad(reliability, estimate)
+    # Forward differences take one value of the reliability for each
+    # parameter, and give the standard error of numDeriv's default method to
+    # about 4 digits.
+    gradient <- numDeriv::grad(reliability, estimate, method = "simple")
     variance <- drop(gradient %*% estimate_vcov %*% gradient)
     standard_error <- sqrt(variance)
   }
   return(data.frame(
     quantity = "EAP", estimate = reliability(estimate), standard_error = standard_error
   ))
+}
+
+# The EAP reliability at the parameters of each posterior draw, NA for draws
+# that are not used. Fixed conditions have their logits in the draw. Random
+# crossed conditions are averaged over 20 of the forms of .form_deviates(),
+# taken in turn, so successive draws use other forms. Ordinal scores take
+# longer and use at most `max_ordinal_draws` draws, evenly spaced. The grid
+# has steps of 0.1 SD.
+.eap_draws <- function(g_study_result, object_of_measurement, d_sizes,
+                       max_ordinal_draws = 1000) {
+  facet <- setdiff(names(g_study_result$parents), object_of_measurement)
+  sds <- sqrt(g_study_result$variance_component_draws)
+  object_sd <- sds[, object_of_measurement]
+  logit <- g_study_result$fixed_part_draws$logit
+  thresholds <- g_study_result$fixed_part_draws$thresholds
+  n_draws <- length(object_sd)
+  used <- seq_len(n_draws)
+  if (g_study_result$family == "ordinal" && n_draws > max_ordinal_draws) {
+    used <- round(seq(1, n_draws, length.out = max_ordinal_draws))
+  }
+  result <- rep(NA_real_, n_draws)
+
+  if (length(g_study_result$fixed_facets) > 0) {
+    for (d in used) {
+      result[d] <- .eap_reliability(object_sd[d], logit[d, ], thresholds[d, ], 0.1)
+    }
+    return(result)
+  }
+
+  if (is.null(d_sizes)) {
+    scores_per_object <- table(g_study_result$observed_design[[object_of_measurement]])
+    length_counts <- table(scores_per_object)
+    n_conditions <- as.integer(names(length_counts))
+    share <- as.vector(length_counts) / sum(length_counts)
+  } else {
+    n_conditions <- d_sizes[[facet]]
+    share <- 1
+    # With more and more conditions the total score determines the effect.
+    if (is.infinite(n_conditions)) {
+      result[used] <- 1
+      return(result)
+    }
+  }
+  # The conditions nested within an object have no effect of their own.
+  nested <- length(g_study_result$parents[[facet]]) > 0
+  condition_sd <- rep(0, n_draws)
+  if (!nested) {
+    condition_sd <- sds[, facet]
+  }
+  result[used] <- 0
+  for (s in seq_along(n_conditions)) {
+    deviates <- .form_deviates(n_conditions[s])
+    for (k in seq_along(used)) {
+      d <- used[k]
+      forms <- 1L
+      if (!nested) {
+        forms <- (20 * (k - 1) + 0:19) %% nrow(deviates) + 1
+      }
+      form_logit <- logit[d, 1] + condition_sd[d] * deviates[forms, , drop = FALSE]
+      by_form <- .eap_reliability(object_sd[d], form_logit, thresholds[d, ], 0.1)
+      result[d] <- result[d] + share[s] * mean(by_form)
+    }
+  }
+  return(result)
 }
 
 # The line printed under the coefficients of a D study with the EAP row.

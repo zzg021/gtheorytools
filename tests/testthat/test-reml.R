@@ -76,9 +76,24 @@ test_that("REML agrees with the dense calculation for urGENOVA's p x (i:h) with 
   expect_dense_reml(g, dat, effects_p_x_i_in_h)
 })
 
+test_that("REML by lmer gives the same estimates and SEs in every unit of the scores", {
+  # The lmer estimates agree to its convergence tolerance.
+  dat <- urgenova_p_x_i_in_h()
+  g <- g_study_general(dat, design = "p x (i:h)")
+  for (unit in c(0.001, 1000)) {
+    dat_unit <- dat
+    dat_unit$score <- unit * dat$score
+    g_unit <- g_study_general(dat_unit, design = "p x (i:h)")
+    expect_equal(g_unit$variance_component, unit^2 * g$variance_component, tolerance = 1e-4)
+    expect_equal(
+      g_unit$variance_component_vcov, unit^4 * g$variance_component_vcov, tolerance = 1e-4
+    )
+  }
+})
+
 test_that("REML by glmmTMB agrees with the dense calculation and with lmer for unbalanced p x a x b x c, with and without estimates at zero", {
   skip_if_not_installed("glmmTMB", "1.1.15")
-  # p x a x b x c has 15 components, the number from which REML is by glmmTMB.
+  # p x a x b x c has 15 components; REML is by glmmTMB from 11.
   sample_sizes <- c(p = 12, a = 3, b = 3, c = 2)
   terms <- c("p", "a", "b", "c", "p:a", "p:b", "p:c", "a:b", "a:c", "b:c",
              "p:a:b", "p:a:c", "p:b:c", "a:b:c")
@@ -98,6 +113,15 @@ test_that("REML by glmmTMB agrees with the dense calculation and with lmer for u
   expect_equal(unname(g$variance_component), dense$estimates, tolerance = 1e-8)
   expect_equal(unname(g$variance_component_vcov), dense$vcov, tolerance = 1e-5)
   expect_lt(g$fit$fit$largest_gradient, 1e-8)
+
+  # Scores in a unit 1000 times smaller have the same estimates in that unit.
+  dat_unit <- dat
+  dat_unit$score <- 1000 * dat$score
+  g_unit <- g_study_general(dat_unit, design = "p x a x b x c")
+  expect_equal(g_unit$variance_component, 1000^2 * g$variance_component, tolerance = 1e-10)
+  expect_equal(
+    g_unit$variance_component_vcov, 1000^4 * g$variance_component_vcov, tolerance = 1e-8
+  )
 
   # Without glmmTMB the design is fitted by lmer, with a message.
   with_mocked_bindings(
@@ -122,6 +146,20 @@ test_that("REML by glmmTMB agrees with the dense calculation and with lmer for u
   expect_equal(unname(g$variance_component[!zero]), dense$estimates, tolerance = 1e-8)
   expect_equal(unname(g$variance_component_vcov[!zero, !zero]), dense$vcov, tolerance = 1e-5)
   expect_lt(g$fit$fit$largest_gradient, 1e-8)
+})
+
+test_that("REML is by glmmTMB from 11 components, and from 7 components with 10,000 scores", {
+  skip_if_not_installed("glmmTMB", "1.1.15")
+  # p x (r:t) x o has 11 components.
+  g <- g_study_general(simulated_p_x_r_in_t_x_o(), design = "p x (r:t) x o")
+  expect_s3_class(g$fit, "glmmTMB")
+
+  # p x i x o has 7: with 10,000 scores, and with one of them missing.
+  dat <- simulate_balanced_data(
+    c(p = 250, i = 10, o = 4), c("p", "i", "o", "p:i", "p:o", "i:o"), 4
+  )
+  expect_s3_class(g_study_general(dat, design = "p x i x o")$fit, "glmmTMB")
+  expect_s4_class(g_study_general(dat[-1, ], design = "p x i x o")$fit, "lmerMod")
 })
 
 test_that("REML estimates and SEs, and the ANOVA estimates, equal lm()'s balanced ANOVA for designs with up to four facets besides p", {
