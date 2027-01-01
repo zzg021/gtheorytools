@@ -15,8 +15,11 @@
 #'   composite. The families `"binomial"` and `"ordinal"` support dichotomous
 #'   and ordinal scores on a logistic latent scale.
 #' - [find_d_designs()] selects D studies that meet a coefficient target.
-#' - `plot()` draws the variance components of a G study and the
-#'   coefficients of compared or selected D studies.
+#' - [conditional_sem()] estimates the absolute and relative standard error of
+#'   measurement of each person for a univariate D study.
+#' - `plot()` draws the variance components of a G study, the coefficients of
+#'   compared or selected D studies, and the conditional standard errors of
+#'   measurement.
 #'
 #' @references
 #' Brennan, R. L. (2001). *Generalizability theory*. Springer.

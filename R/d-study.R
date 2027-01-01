@@ -302,6 +302,10 @@
     se_available = prepared$se_available,
     family = g_study_result$family,
     eap_note = eap_note,
+    scores = g_study_result$scores,
+    observed_design = g_study_result$observed_design,
+    g_parents = prepared$design$g_parents,
+    d_parents = prepared$design$d_parents,
     coefficient_draws = coefficient_draws,
     level = prepared$level
   )
@@ -472,6 +476,10 @@
 #'   \item{\code{se_available}}{Whether the G-study covariance matrix can
 #'     be used to calculate standard errors.}
 #'   \item{\code{family}}{The family of the G study.}
+#'   \item{\code{scores}, \code{observed_design}, \code{g_parents},
+#'     \code{d_parents}}{The observed scores and their facet columns, and the
+#'     facets each facet is nested within in the G study and in the D study,
+#'     for [conditional_sem()].}
 #' }
 #'
 #' For a G study with variables, an object of class `d_study_multivariate`,
@@ -531,7 +539,8 @@
 #' response theory* (Doctoral dissertation, University of California,
 #' Berkeley). <https://escholarship.org/uc/item/7qv174cb>
 #'
-#' @seealso [compare_d_studies_general()] for several sets of sizes.
+#' @seealso [compare_d_studies_general()] for several sets of sizes;
+#'   [conditional_sem()] for the standard error of measurement of each person.
 #'
 #' @examples
 #' # p x i with 12 items (Brennan, 2001, Table 2.4).

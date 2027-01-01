@@ -95,6 +95,8 @@ the warnings of brms.}
 per level of its parents; \code{NA} if that varies).}
 \item{\code{observed_design}}{The facet columns of the observed scores,
 the pattern used by \code{\link[=d_study_general]{d_study_general()}} for unbalanced data.}
+\item{\code{scores}}{The observed scores, in the order of the rows of
+\code{observed_design}, for \code{\link[=conditional_sem]{conditional_sem()}}.}
 \item{\code{balanced}}{Whether every cell holds one score and each nested
 facet has the same number of levels in every cell of the facets it is
 nested within.}

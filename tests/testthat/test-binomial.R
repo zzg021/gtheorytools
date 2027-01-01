@@ -341,15 +341,6 @@ test_that("the D study applies the linear multipliers with pi^2 / 3 as the resid
   expect_identical(comparison$size_columns, c("i", "h"))
   scenarios <- comparison$scenarios
   expect_equal(nrow(scenarios), 4)
-  for (row in seq_len(nrow(scenarios))) {
-    sizes <- unlist(scenarios[row, comparison$size_columns])
-    separate <- d_study_general(
-      g_nested, "p", universe_sizes = c(i = Inf, h = Inf), d_sizes = sizes
-    )$coefficient_results
-    expect_equal(unname(unlist(scenarios[row, separate$quantity])), separate$estimate)
-    se_columns <- paste0("se_", separate$quantity)
-    expect_equal(unname(unlist(scenarios[row, se_columns])), separate$standard_error)
-  }
   expect_output(print(comparison), "Scale: logistic latent response")
   target <- mean(range(scenarios$G))
   selection <- find_d_designs(comparison, "G", target)

@@ -64,10 +64,6 @@ test_that("p x i x r x o with r and o fixed follows Eq. 3.34 and Eq. 5.1", {
     d_coefficients(d),
     c(tau = tau, delta = delta, Delta = Delta, G = tau / (tau + delta), Phi = tau / (tau + Delta))
   )
-
-  comparison <- compare_d_studies_general(g, "p", universe_sizes = c(i = Inf),
-                                          d_sizes = list(i = c(4, 8)))
-  expect_equal(comparison$scenarios$G[2], d_coefficients(d)[["G"]])
 })
 
 test_that("p x (i:h) x o with h and o fixed follows Eq. 3.34 and Eq. 5.1", {

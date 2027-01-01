@@ -45,6 +45,12 @@ reference:
     desc: Select candidate designs that meet a coefficient target.
     contents:
       - find_d_designs
+  - title: Conditional standard errors of measurement
+    desc: >
+      Estimate the standard error of measurement of each person, for absolute
+      and relative decisions, from either form of D study.
+    contents:
+      - conditional_sem
   - title: Plots
     desc: >
       Plot the variance components of a G study and the coefficients of

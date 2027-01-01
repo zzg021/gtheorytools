@@ -455,3 +455,57 @@ plot.d_study_selection <- function(x, facet = NULL, by = NULL, ...) {
   }
   return(plot_object)
 }
+
+# The conditional SEMs against the mean scores, with the fitted SEM as a curve
+# and the overall SEM as a dashed line.
+.plot_conditional_sem <- function(x, quantity) {
+  results <- x$results
+  is_plotted <- !is.na(results[[paste0("sem_", quantity)]])
+  if (!any(is_plotted)) {
+    stop("There is no conditional SEM for quantity = \"", quantity, "\".", call. = FALSE)
+  }
+  plot_data <- data.frame(
+    level = results$level[is_plotted],
+    mean_score = results$mean_score[is_plotted],
+    sem = results[[paste0("sem_", quantity)]][is_plotted]
+  )
+  overall_sem <- sqrt(x$overall[[quantity]])
+  caption <- paste0("Dashed line: overall SEM, ", format(overall_sem, digits = 3), ".")
+
+  plot_object <- ggplot2::ggplot(
+    plot_data, ggplot2::aes(x = .data$mean_score, y = .data$sem)
+  ) +
+    ggplot2::geom_hline(
+      yintercept = overall_sem, linetype = "dashed", colour = "grey45", linewidth = 0.4
+    )
+  coefficients <- x$quadratic[quantity, ]
+  if (!anyNA(coefficients)) {
+    # The curve ends where the fitted error variance falls below zero.
+    grid <- seq(min(results$mean_score), max(results$mean_score), length.out = 200)
+    curve_data <- data.frame(
+      mean_score = grid, sem = .error_sd(.quadratic_values(coefficients, grid))
+    )
+    curve_data <- curve_data[!is.na(curve_data$sem), ]
+    plot_object <- plot_object +
+      ggplot2::geom_line(data = curve_data, colour = .estimate_color, linewidth = 0.65)
+    caption <- paste("Curve: root of the quadratic fitted to the error variances.", caption)
+  }
+  n_without <- sum(!is_plotted)
+  if (n_without > 0) {
+    caption <- paste0(caption, "\nNot shown, with no SEM: ", n_without, ".")
+  }
+
+  # Transparent points show where many levels coincide.
+  point_alpha <- if (nrow(plot_data) > 100) 0.35 else 0.8
+  y_label <- switch(
+    quantity,
+    Delta = bquote("Absolute SEM, " * sigma(Delta[.(x$object_of_measurement)])),
+    delta = bquote("Relative SEM, " * sigma(delta[.(x$object_of_measurement)]))
+  )
+  plot_object <- plot_object +
+    ggplot2::geom_point(colour = .estimate_color, alpha = point_alpha, size = 2) +
+    ggplot2::scale_y_continuous(limits = c(0, NA)) +
+    ggplot2::labs(x = "Mean score", y = y_label, caption = caption) +
+    .plot_theme()
+  return(plot_object)
+}

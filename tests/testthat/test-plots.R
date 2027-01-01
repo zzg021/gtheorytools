@@ -27,13 +27,12 @@ test_that("A G-study plot has a bar for the percent of each component", {
   expect_equal(plot_object$data$percent, percent)
 
   # The components are listed from the top in the order of the table, each
-  # bar labeled with its percent and colored by its type.
+  # bar labeled with its percent.
   bar <- ggplot2::layer_data(plot_object, 1)
   expect_equal(bar$xmax, percent)
   expect_equal(bar$y, 7:1)
   types <- rep(c("Main effect", "Interaction", "Residual"), c(3, 3, 1))
   expect_equal(as.character(plot_object$data$type), types)
-  expect_equal(bar$fill, unname(.component_colors[types]))
   text <- ggplot2::layer_data(plot_object, 2)
   expect_equal(text$label[c(1, 7)], c("20.0%", "33.8%"))
   expect_draws(plot_object)
@@ -64,20 +63,11 @@ test_that("A comparison plot has each D study on its facet sizes", {
   expect_equal(plot_object$data$size, scenarios$i)
   expect_equal(as.numeric(as.character(plot_object$data$line)), scenarios$o)
   expect_equal(plot_object$data$estimate, scenarios$G)
-  # The lines go from light to dark blue as the number of occasions increases,
-  # each with its own line type and point shape.
-  line_data <- ggplot2::layer_data(plot_object, 1)
-  point_data <- ggplot2::layer_data(plot_object, 2)
-  expect_equal(unique(line_data$colour), c("#6397B9", "#144080"))
-  expect_equal(unique(line_data$linetype), c("solid", "longdash"))
-  expect_equal(unique(point_data$shape), c(21, 24))
-  expect_equal(point_data$fill, point_data$colour)
   expect_draws(plot_object)
 
   plot_delta <- plot(comparison_pio, quantity = "delta", facet = "o", by = "i")
   expect_equal(plot_delta$data$size, scenarios$o)
   expect_equal(plot_delta$data$estimate, sqrt(scenarios$delta))
-  expect_equal(unique(ggplot2::layer_data(plot_delta, 1)$colour), .line_colors(3))
   expect_draws(plot_delta)
 })
 

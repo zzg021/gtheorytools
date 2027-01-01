@@ -46,6 +46,9 @@
   )
 )
 
+# The effects of the G-study designs without persons.
+.keyword_within_effects <- c(a = "F1", b = "F2", ab = "F1xF2", "b:a" = "F2:F1")
+
 .keyword_design <- function(keyword, nesting = NULL) {
   if (identical(nesting, "F1:F2")) {
     keyword <- paste(keyword, nesting)
@@ -622,7 +625,8 @@ print.g_study <- function(x, ..., digits = 7) {
     ),
     se_available = general$se_available,
     coefficient_draws = general$coefficient_draws,
-    level = general$level
+    level = general$level,
+    general = general
   )
   class(result) <- "d_study"
   return(result)
@@ -684,12 +688,16 @@ print.g_study <- function(x, ..., digits = 7) {
 #'     unbalanced data.}
 #'   \item{\code{se_available}}{Whether the G-study covariance matrix can
 #'     be used to calculate standard errors.}
+#'   \item{\code{general}}{The result of [d_study_general()] from which the
+#'     elements above are taken, with the persons and facets named p, a, and
+#'     b, for [conditional_sem()].}
 #' }
 #'
 #' @references
 #' Brennan, R. L. (2001). *Generalizability theory*. Springer.
 #'
 #' @seealso [compare_d_studies()] for several sets of sizes;
+#'   [conditional_sem()] for the standard error of measurement of each person;
 #'   [d_study_general()] for the result of [g_study_general()].
 #'
 #' @examples

@@ -17,7 +17,7 @@ how should we divide them among tasks and raters?
 
 A generalizability (G) study estimates how much each source of variation
 contributes to scores. A decision (D) study uses those estimates to
-compare measurement designs. Four functions cover designs with one or
+compare measurement designs. These functions cover designs with one or
 two facets, such as items and occasions.
 
 | Function | Purpose |
@@ -26,6 +26,7 @@ two facets, such as items and occasions.
 | `d_study()` | Estimate coefficients for one design |
 | `compare_d_studies()` | Compare designs with different sample sizes |
 | `find_d_designs()` | Select designs that meet a target |
+| `conditional_sem()` | Estimate the standard error of measurement of each person |
 
 The examples use four synthetic data sets from Brennan (2001), included in
 the package.
@@ -513,6 +514,51 @@ it is $\sqrt{\Delta}$, measured in the original score units.
 ```{r sem}
 coefficients_fixed <- d_prt_fixed$coefficient_results
 sqrt(coefficients_fixed$estimate[coefficients_fixed$quantity == "Delta"])
+```
+
+### The standard error of measurement of each person
+
+The value above describes the average person. `conditional_sem()` takes a
+D study and estimates the SEM of each person from that person's own scores
+(Brennan, 2001, Sec. 5.4). For the 0/1 scores on 12 items, the absolute SEM
+of a person with proportion correct $\bar X_p$ is Lord's
+$\sqrt{\bar X_p (1 - \bar X_p) / 11}$.
+
+```{r conditional-pi}
+sem_pi <- conditional_sem(d_pi)
+sem_pi
+```
+
+`sem_Delta` is the SEM for an absolute decision and `sem_delta` the SEM for
+a relative decision. Persons near the middle of the scale are measured with
+the most error. The average of the squared SEMs is the error variance of
+the D study.
+
+With several facets, the person's own scores give a variance component for
+each of them. For four items on two occasions,
+
+$$
+\hat\sigma^2(\Delta_p) = \frac{\hat\sigma^2(i)_p}{n'_i}
+  + \frac{\hat\sigma^2(o)_p}{n'_o}
+  + \frac{\hat\sigma^2(io)_p}{n'_i n'_o}.
+$$
+
+```{r conditional-pio}
+sem_pio <- conditional_sem(d_pio)
+sem_pio
+```
+
+Eight scores say little about the error variance of one person. An
+estimate can fall below zero, as for person 5, whose SEM is `NA`. Brennan
+therefore fits a quadratic in the mean score to the error variances of all
+persons. The columns ending in `_fit` give the SEMs from this curve, which
+`plot()` draws through the SEMs of the persons.
+
+```{r plot-conditional-pio}
+#| fig.width: 6
+#| fig.height: 4
+#| fig.alt: "Absolute SEMs of nine persons against their mean scores, with a curve that is highest near a mean score of 5.6 and a dashed line at the overall SEM of .67."
+plot(sem_pio)
 ```
 
 ## Design guide

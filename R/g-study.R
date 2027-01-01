@@ -621,6 +621,8 @@
 #'     per level of its parents; `NA` if that varies).}
 #'   \item{\code{observed_design}}{The facet columns of the observed scores,
 #'     the pattern used by [d_study_general()] for unbalanced data.}
+#'   \item{\code{scores}}{The observed scores, in the order of the rows of
+#'     `observed_design`, for [conditional_sem()].}
 #'   \item{\code{balanced}}{Whether every cell holds one score and each nested
 #'     facet has the same number of levels in every cell of the facets it is
 #'     nested within.}
@@ -997,6 +999,7 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
     fixed_facets = fixed_facets,
     sample_sizes = sample_sizes,
     observed_design = observed_design,
+    scores = observed$score,
     balanced = balanced,
     variance_components = vc_table,
     measures = measures,

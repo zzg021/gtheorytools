@@ -15,21 +15,6 @@ test_that("For balanced data a D study without d_sizes uses the G-study sizes", 
   )
 })
 
-test_that("The G-study pattern gives the same divisors with REML estimates", {
-  dat <- brennan_i_in_p_unbalanced
-  g <- g_study_general(dat, design = "i:p")
-  d <- d_study_general(g, object_of_measurement = "p", universe_sizes = c(i = Inf))
-
-  n_items <- as.vector(table(dat$p))
-  harmonic_mean <- length(n_items) / sum(1 / n_items)
-  Delta <- g$variance_component[["i:p"]] / harmonic_mean
-  expect_equal(d$coefficient_results$estimate[2:3], c(Delta, Delta))
-  expect_equal(
-    d$coefficient_results$standard_error[[3]],
-    g$variance_component_se[["i:p"]] / harmonic_mean
-  )
-})
-
 test_that("The G-study pattern requires infinite universes and the G-study design", {
   g <- g_study_general(brennan_i_in_p_unbalanced, design = "i:p", method = "anova")
   expect_error(

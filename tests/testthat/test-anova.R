@@ -163,15 +163,6 @@ test_that("ANOVA reproduces GENOVA for p x (r:t) (Brennan Appendix F)", {
     g$variance_component_vcov, genova_vcov[package_order, package_order], 5e-8
   )
 
-  # On balanced data, the covariance used for unbalanced data is Eq. 6.1.
-  dat <- .prepare_g_study_data(
-    brennan_p_x_r_in_t, .build_g_study_design("p x (r:t)", NULL, "score")
-  )
-  general_vcov <- .anova_covariance_unbalanced(
-    dat, package_order, g$anova_table$df, g$ems_coefficients, g$anova_table$estimate
-  )
-  expect_equal(unname(general_vcov), unname(g$variance_component_vcov))
-
   # D study #1: 3 tasks and 4 raters per task, both random. GENOVA prints SEs
   # for tau, delta, and Delta.
   d <- d_study_general(

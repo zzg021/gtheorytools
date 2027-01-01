@@ -24,8 +24,11 @@ a multivariate design and the coefficients of each variable and of a
 composite. The families \code{"binomial"} and \code{"ordinal"} support dichotomous
 and ordinal scores on a logistic latent scale.
 \item \code{\link[=find_d_designs]{find_d_designs()}} selects D studies that meet a coefficient target.
-\item \code{plot()} draws the variance components of a G study and the
-coefficients of compared or selected D studies.
+\item \code{\link[=conditional_sem]{conditional_sem()}} estimates the absolute and relative standard error of
+measurement of each person for a univariate D study.
+\item \code{plot()} draws the variance components of a G study, the coefficients of
+compared or selected D studies, and the conditional standard errors of
+measurement.
 }
 }
 \references{

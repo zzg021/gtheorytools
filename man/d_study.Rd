@@ -63,6 +63,9 @@ estimates. \code{single_obs_vcov} and \code{d_mean_vcov} are \code{NULL} when
 unbalanced data.}
 \item{\code{se_available}}{Whether the G-study covariance matrix can
 be used to calculate standard errors.}
+\item{\code{general}}{The result of \code{\link[=d_study_general]{d_study_general()}} from which the
+elements above are taken, with the persons and facets named p, a, and
+b, for \code{\link[=conditional_sem]{conditional_sem()}}.}
 }
 }
 \description{
@@ -153,5 +156,6 @@ Brennan, R. L. (2001). \emph{Generalizability theory}. Springer.
 }
 \seealso{
 \code{\link[=compare_d_studies]{compare_d_studies()}} for several sets of sizes;
+\code{\link[=conditional_sem]{conditional_sem()}} for the standard error of measurement of each person;
 \code{\link[=d_study_general]{d_study_general()}} for the result of \code{\link[=g_study_general]{g_study_general()}}.
 }

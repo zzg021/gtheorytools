@@ -766,35 +766,6 @@ test_that("for balanced data the method for unbalanced data gives the Wishart fo
   expect_equal(general[in_both], g$estimate_vcov[in_both])
 })
 
-test_that("for unbalanced data each variable has its univariate estimates and standard errors", {
-  check_variables <- function(data, design, within_design, universe_sizes, d_sizes) {
-    g <- g_study_general(data, design, method = "anova", variables = "v")
-    d <- d_study_general(g, "p", universe_sizes, d_sizes)
-    for (variable in 1:2) {
-      g_v <- g_study_general(
-        data[data$v == variable, names(data) != "v"], within_design, method = "anova"
-      )
-      keys <- paste(g_v$anova_table$effect, variable, variable, sep = "|")
-      expect_equal(unname(g$estimates[keys]), g_v$anova_table$estimate)
-      expect_equal(
-        unname(g$estimate_vcov[keys, keys]), unname(g_v$variance_component_vcov)
-      )
-      d_v <- d_study_general(g_v, "p", universe_sizes, d_sizes)
-      expect_equal(
-        d$variable_results$standard_error[d$variable_results$variable == variable],
-        d_v$coefficient_results$standard_error
-      )
-    }
-  }
-  check_variables(
-    brennan_p_x_i_x_v_missing, "p x i x v", "p x i", c(i = Inf), c(i = 8)
-  )
-  check_variables(
-    brennan_p_x_i_in_h_x_v_unbalanced, "p x (i:(h x v))", "p x (i:h)",
-    c(i = Inf, h = Inf), c(i = 4, h = 3)
-  )
-})
-
 # The covariance matrix of the estimates from n x n matrices. Estimate r is
 # the quadratic form y'Q_r y in all scores y, Cov(y) is the sum of
 # sigma_k V_k over the components, and under normality

@@ -13,6 +13,9 @@ or raters you need.
 - Run [multivariate G and D studies](https://zzg021.github.io/gtheorytools/articles/multivariate.html)
   to estimate variance and covariance components and assess the reliability
   of each variable and of weighted composites.
+- Estimate the [standard error of measurement of each
+  person](https://zzg021.github.io/gtheorytools/reference/conditional_sem.html),
+  for absolute and relative decisions.
 - Fit [logit models for dichotomous scores and cumulative logit models for
   ordinal scores](https://zzg021.github.io/gtheorytools/articles/dichotomous-ordinal.html).
 

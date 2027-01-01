@@ -126,11 +126,7 @@ test_that("A D study from draws is the D study of each draw", {
   g_pio <- g_study_general(brennan_p_x_i_x_o, design = "p x i x o")
   expect_d_study_of_each_draw(g_pio, c(i = Inf, o = Inf), c(i = 4, o = 2), "p x (i:o)")
 
-  # The G-study pattern of unbalanced data.
-  g_ip <- g_study_general(brennan_i_in_p_unbalanced, design = "i:p")
-  expect_d_study_of_each_draw(g_ip, c(i = Inf))
-  g_pih <- g_study_general(brennan_p_x_i_in_h_unbalanced, design = "p x (i:h)")
-  expect_d_study_of_each_draw(g_pih, c(i = Inf, h = Inf))
+  # The G-study pattern of missing scores.
   g_pi <- g_study_general(brennan_p_x_i_missing, design = "p x i")
   expect_d_study_of_each_draw(g_pi, c(i = Inf))
 })

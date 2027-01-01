@@ -77,6 +77,10 @@ unbalanced data.}
 \item{\code{se_available}}{Whether the G-study covariance matrix can
 be used to calculate standard errors.}
 \item{\code{family}}{The family of the G study.}
+\item{\code{scores}, \code{observed_design}, \code{g_parents},
+\code{d_parents}}{The observed scores and their facet columns, and the
+facets each facet is nested within in the G study and in the D study,
+for \code{\link[=conditional_sem]{conditional_sem()}}.}
 }
 
 For a G study with variables, an object of class \code{d_study_multivariate},
@@ -329,5 +333,6 @@ response theory} (Doctoral dissertation, University of California,
 Berkeley). \url{https://escholarship.org/uc/item/7qv174cb}
 }
 \seealso{
-\code{\link[=compare_d_studies_general]{compare_d_studies_general()}} for several sets of sizes.
+\code{\link[=compare_d_studies_general]{compare_d_studies_general()}} for several sets of sizes;
+\code{\link[=conditional_sem]{conditional_sem()}} for the standard error of measurement of each person.
 }
