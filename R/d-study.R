@@ -477,6 +477,7 @@
 
   result <- list(
     g_design = prepared$design$g_design,
+    source = g_study_result$source,
     d_design = prepared$design$d_design,
     object_of_measurement = object_of_measurement,
     component_mapping = prepared$component_mapping,
@@ -704,7 +705,8 @@
 #'   \item{\code{se_available}}{Whether every G-study component has a
 #'     standard error. Where one has none, such as a component estimated at
 #'     zero, the standard errors of the quantities that use it are `NA`.}
-#'   \item{Design information}{\code{family}, \code{g_design},
+#'   \item{Design information}{\code{family}, \code{source} (for a G study
+#'     from summary statistics or assumed components), \code{g_design},
 #'     \code{d_design}, \code{object_of_measurement},
 #'     \code{component_mapping}, \code{universe_sizes}, \code{d_sizes},
 #'     \code{facet_status}, and \code{facet_labels}. `d_sizes` is `NULL` for
@@ -928,7 +930,6 @@ print.d_study_general <- function(x, ..., digits = 7) {
   return(invisible(NULL))
 }
 
-# The printed D-study tables, after a note on missing standard errors.
 .print_d_study_tables <- function(x, digits) {
   if (!x$se_available) {
     cat("\n")
@@ -937,24 +938,27 @@ print.d_study_general <- function(x, ..., digits = 7) {
     cat("sampling variance below zero). The standard errors of the D-study\n")
     cat("quantities that use them are NA.\n")
   }
-  cat("\n")
-  cat("D-study single-observation variance components:\n")
-  print(x$single_obs_results, digits = digits, row.names = FALSE)
+  if (.is_summary(x)) {
+    cat("\n")
+    cat("D-study single-observation variance components:\n")
+    print(x$single_obs_results, digits = digits, row.names = FALSE)
 
-  cat("\n")
-  cat("D-study mean-score variance components:\n")
-  print(x$d_mean_results, digits = digits, row.names = FALSE)
+    cat("\n")
+    cat("D-study mean-score variance components:\n")
+    print(x$d_mean_results, digits = digits, row.names = FALSE)
+  }
 
   cat("\n")
   cat("G coefficient and dependability:\n")
   print(x$coefficient_results, digits = digits, row.names = FALSE)
 
-  cat("\nError SDs (see $precision_results for ratios):\n")
-  error_sds <- x$precision_results$quantity %in% c("sigma(delta)", "sigma(Delta)")
-  print(x$precision_results[error_sds, ], digits = digits, row.names = FALSE)
-  if (!is.null(x$equal_error_results)) {
-    cat("\nFacet sizes at which error variance is twice its limit:\n")
-    print(x$equal_error_results, digits = digits, row.names = FALSE)
+  if (.is_summary(x)) {
+    cat("\nError SDs and signal-noise ratios:\n")
+    print(x$precision_results, digits = digits, row.names = FALSE)
+    if (!is.null(x$equal_error_results)) {
+      cat("\nFacet sizes at which error variance is twice its limit:\n")
+      print(x$equal_error_results, digits = digits, row.names = FALSE)
+    }
   }
 
   if (!is.null(x$cut_score_results)) {

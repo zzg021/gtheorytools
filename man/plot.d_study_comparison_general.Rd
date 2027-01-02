@@ -82,6 +82,10 @@ the range of the quantity: from 0 to 1 for a coefficient and above 0 for
 an error SD. From a G study with \code{method = "bayes"}, they are the credible
 intervals. An estimate without a standard error has no interval.
 
+For a G study from \code{\link[=plan_g_study]{plan_g_study()}}, the lines show the expected precision
+of the planned study: the value from the assumed components plus and minus
+1.96 expected standard errors.
+
 The coefficients of two D studies use the same variance components and are
 highly correlated, so the intervals of the two can overlap when the
 interval of their difference excludes zero. The second panel compares them.

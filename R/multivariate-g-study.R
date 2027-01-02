@@ -664,8 +664,9 @@ print.g_study_multivariate <- function(x, ..., digits = 5) {
     cat("\nVariance estimates below zero are set to zero; anova_tables gives them\n")
     cat("as computed.\n")
   }
+  .print_variance_summary(x, digits)
   if (x$method == "reml") {
-    .print_lmer_fit_diagnostics(x$fit_diagnostics)
+    .print_lmer_fit_diagnostics(x$fit_diagnostics, always = .is_summary(x))
     return(invisible(x))
   }
   if (anyNA(x$variance_components$standard_error)) {

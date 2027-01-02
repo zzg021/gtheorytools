@@ -23,6 +23,8 @@
 #'   standard errors expected of a planned G study.
 #' - [conditional_sem()] estimates the absolute and relative standard error of
 #'   measurement of each person for a univariate D study.
+#' - `summary()`, `coef()`, `vcov()`, `confint()`, and `as.data.frame()` give
+#'   the tables, estimates, and intervals of the results; see [study_methods].
 #' - `plot()` draws the variance components and facet measures of a G study,
 #'   the error sources of a D study, the coefficients of compared or selected D studies with their
 #'   intervals or against their cost, and the conditional standard errors of
@@ -44,9 +46,9 @@
 #' @importFrom ggplot2 .data
 #' @importFrom grDevices colorRampPalette
 #' @importFrom methods is new
-#' @importFrom stats as.formula binomial contr.helmert contrasts<- cov dnorm dt
-#'   formula gaussian median model.frame nlminb optimHess plogis qnorm quantile
-#'   sd sigma terms vcov
+#' @importFrom stats as.formula binomial coef confint contr.helmert contrasts<-
+#'   cov dnorm dt formula gaussian median model.frame nlminb optimHess plogis
+#'   qchisq qnorm quantile sd sigma terms vcov
 #' @importFrom utils combn modifyList
 #' @keywords internal
 "_PACKAGE"

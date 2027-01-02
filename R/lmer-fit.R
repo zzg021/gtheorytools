@@ -210,8 +210,8 @@
   ))
 }
 
-.print_lmer_fit_diagnostics <- function(diagnostics) {
-  if (!diagnostics$has_issue) {
+.print_lmer_fit_diagnostics <- function(diagnostics, always = FALSE) {
+  if (!diagnostics$has_issue && !always) {
     return(invisible(NULL))
   }
 

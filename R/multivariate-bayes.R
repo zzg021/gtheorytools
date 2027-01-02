@@ -677,9 +677,10 @@
     .print_posterior_matrices(
       x$variance_components[x$variance_components$effect == effect, ],
       x$correlations[x$correlations$effect == effect, ],
-      x$variable_levels, x$bayes_settings$level, digits
+      x$variable_levels, .credible_level(x), digits
     )
   }
+  .print_variance_summary(x, digits)
   correlations <- x$correlations
   correlations$effect <- correlations$effect_label
   correlations$variables <- paste(correlations$variable_1, correlations$variable_2, sep = ", ")
@@ -703,8 +704,13 @@
   table <- rbind(table[table$quantity %in% c("G", "Phi"), ], correlations[columns])
   .print_other_priors(table, c("variable", "quantity"), digits)
   .print_anova_note(x$anova_message)
+  .print_draw_medians_note(x$level)
+  return(invisible(NULL))
+}
+
+.print_draw_medians_note <- function(level) {
   cat("Estimates are posterior medians of quantities computed for each draw, so the\n")
-  cat("median of a sum is not the sum of the medians. Intervals are ", 100 * x$level, "%\n", sep = "")
+  cat("median of a sum is not the sum of the medians. Intervals are ", 100 * level, "%\n", sep = "")
   cat("equal-tailed credible intervals.\n")
   return(invisible(NULL))
 }

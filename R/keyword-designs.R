@@ -425,7 +425,7 @@ g_study <- function(data, score_column = "score", p, f1, f2 = NULL, design,
 }
 
 #' @export
-print.g_study <- function(x, ..., digits = 7) {
+print.g_study <- function(x, ..., digits = if (.is_summary(x)) 4 else 7) {
   cat("\n")
   cat("========================================================\n")
   cat(x$design_label, "\n", sep = "")

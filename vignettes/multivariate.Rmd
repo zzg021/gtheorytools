@@ -127,10 +127,16 @@ d_v <- d_study_general(
 d_v
 ```
 
-The composite has $G = .72$ and $\Phi = .68$. See `variable_results`
-for each variable's coefficients. **Effective weights** give each variable's
-share of a composite variance. For example, the first variable has a
-nominal weight of .75 and accounts for 80% of the absolute error variance.
+The composite has $G = .72$ and $\Phi = .68$. `summary(d_v)` also prints the
+matrices. **Effective weights** give each variable's share of a composite
+variance.
+
+```{r effective-weights-v}
+d_v$effective_weights
+```
+
+For example, the first variable has a nominal weight of .75 and accounts for
+80% of the absolute error variance.
 
 ### A difference score
 

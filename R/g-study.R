@@ -996,7 +996,7 @@ g_study_general <- function(data, design, facets = NULL, score_column = "score",
 }
 
 #' @export
-print.g_study_general <- function(x, ..., digits = 7) {
+print.g_study_general <- function(x, ..., digits = if (.is_summary(x)) 4 else 7) {
   cat("\n")
   cat("========================================================\n")
   cat("G study: ", x$g_design, "\n", sep = "")
@@ -1081,7 +1081,7 @@ print.g_study_general <- function(x, ..., digits = 7) {
     cat("Standard errors: jackknife over ", x$facet_columns[[x$jackknife$facet]], "\n", sep = "")
   }
   if (x$method == "bayes") {
-    .print_posterior_note(x$bayes_settings$level)
+    .print_posterior_note(.credible_level(x))
     .print_few_levels(x$bayes_settings$few_levels)
     if (any(x$bayes_settings$has_two_levels)) {
       cat("A component that uses an effect with fewer than 3 levels has an NA standard\n")
@@ -1094,8 +1094,9 @@ print.g_study_general <- function(x, ..., digits = 7) {
     .print_brms_fit_diagnostics(x$fit_diagnostics)
     return(invisible(NULL))
   }
+  .print_interval_note(x)
   if (x$method != "anova") {
-    .print_lmer_fit_diagnostics(x$fit_diagnostics)
+    .print_lmer_fit_diagnostics(x$fit_diagnostics, always = .is_summary(x))
     return(invisible(NULL))
   }
   random_rows <- !(x$anova_table$effect %in% fixed_effects)

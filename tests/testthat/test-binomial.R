@@ -456,6 +456,7 @@ test_that("random items give the mean EAP reliability over forms", {
   expect_output(print(comparison), "the mean over samples of i with known effects")
   selection <- find_d_designs(comparison, "EAP", mean(scenarios$EAP[1:2]))
   expect_equal(selection$designs$scenario, 2:4)
+  expect_output(print(summary(selection)), "se_EAP")
 
   # Items without limit leave no error, the logistic residual included.
   d_limit <- d_study_general(g_reml, "p", universe_sizes = c(i = Inf), d_sizes = c(i = Inf))

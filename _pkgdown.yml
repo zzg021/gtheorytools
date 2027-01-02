@@ -57,6 +57,12 @@ reference:
       and relative decisions, from either form of D study.
     contents:
       - conditional_sem
+  - title: Summaries and intervals
+    desc: >
+      Print every table of a result, and extract its estimates, their
+      covariance matrix, and their intervals.
+    contents:
+      - study_methods
   - title: Plots
     desc: >
       Plot the variance components of a G study, one D study, and the

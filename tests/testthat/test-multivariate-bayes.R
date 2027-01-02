@@ -495,12 +495,20 @@ test_that("The posterior of p x i x v is that of its sums of products (Table 9.3
   expect_equal(components$upper, unname(apply(draws, 2, quantile, probs = 0.975)))
   anova <- g_study_general(dat, "p x i x v", method = "anova", variables = "v")
   expect_equal(components$anova_estimate, unname(anova$estimates))
+  # A summary has the intervals of its own level.
+  narrow <- summary(g, level = 0.5)
+  expect_equal(
+    narrow$variance_components$upper, unname(apply(draws, 2, quantile, probs = 0.75))
+  )
+  expect_output(print(narrow), "50% credible intervals")
   for (effect in effects) {
     pair <- g$correlations[g$correlations$effect == effect, ]
     values <- draws[, paste0(effect, "12")] /
       sqrt(draws[, paste0(effect, "11")] * draws[, paste0(effect, "22")])
     expect_equal(pair$estimate, median(values))
     expect_equal(pair$lower, quantile(values, 0.025, names = FALSE))
+    narrow_pair <- narrow$correlations[narrow$correlations$effect == effect, ]
+    expect_equal(narrow_pair$lower, quantile(values, 0.25, names = FALSE))
     expect_equal(pair$anova_estimate, cov2cor(anova$component_matrices[[effect]])[1, 2])
   }
 

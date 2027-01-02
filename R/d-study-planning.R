@@ -406,8 +406,9 @@
 #'     \code{object_of_measurement}, \code{universe_sizes},
 #'     \code{size_columns} (the names of the size columns of `scenarios`),
 #'     \code{facet_columns}, \code{fixed_facets}, \code{family},
-#'     \code{reference}, \code{cut_score}, and \code{cost}, which apply to all
-#'     rows; with variables, also
+#'     \code{source} (for a G study from summary statistics or assumed
+#'     components), \code{reference}, \code{cut_score}, and \code{cost}, which
+#'     apply to all rows; with variables, also
 #'     \code{variable_facet}, \code{variable_levels}, and \code{weights}.}
 #'   \item{Used by other functions}{\code{coefficient_jackknife}, G and Phi of
 #'     each D study with each level of the jackknife facet deleted;
@@ -676,6 +677,7 @@ compare_d_studies_general <- function(g_study_result, object_of_measurement,
     facet_columns = g_study_result$facet_columns,
     fixed_facets = g_study_result$fixed_facets,
     family = g_study_result$family,
+    source = g_study_result$source,
     eap_note = eap_note,
     coefficient_draws = coefficient_draws,
     coefficient_jackknife = coefficient_jackknife,
@@ -758,18 +760,38 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
   return(invisible(x))
 }
 
+.coefficient_columns <- function(x, table, intervals = FALSE) {
+  quantities <- c("G", "Phi", "EAP", "Phi_lambda")
+  prefixes <- ""
+  if (.is_summary(x)) {
+    prefixes <- c(prefixes, "se_")
+  }
+  if (intervals) {
+    prefixes <- c(prefixes, "lower_", "upper_", "anova_")
+  }
+  columns <- as.vector(outer(prefixes, quantities, paste0))
+  return(intersect(columns, names(table)))
+}
+
+.print_variable_scenarios <- function(x, digits, row.names, ...) {
+  table <- x$variable_scenarios
+  if (!.is_summary(x) || is.null(table)) {
+    return(invisible(NULL))
+  }
+  columns <- c(
+    intersect("set", names(table)), "scenario", "variable",
+    .coefficient_columns(x, table, intervals = TRUE)
+  )
+  cat("\nEach variable:\n")
+  print(table[columns], digits = digits, row.names = row.names, ...)
+  return(invisible(NULL))
+}
+
 .print_scenarios <- function(x, facets, digits, row.names, ...) {
   columns <- c(
-    "scenario", facets, "G", "Phi",
-    intersect(c("EAP", "Phi_lambda", "cost"), names(x$scenarios))
+    "scenario", facets, .coefficient_columns(x, x$scenarios, intervals = TRUE),
+    intersect("cost", names(x$scenarios))
   )
-  if (!is.null(x$coefficient_draws)) {
-    shown <- c(
-      "G", "lower_G", "upper_G", "anova_G", "Phi", "lower_Phi", "upper_Phi", "anova_Phi",
-      "EAP", "lower_EAP", "upper_EAP", "cost"
-    )
-    columns <- c("scenario", facets, intersect(shown, names(x$scenarios)))
-  }
   if (any(x$scenarios$status != "ok")) {
     columns <- c(columns, "status")
   }
@@ -798,6 +820,7 @@ print.d_study_comparison_general <- function(x, ..., digits = 7, row.names = FAL
   if (!is.null(x$reference)) {
     .print_differences(x, facets, digits, row.names, ...)
   }
+  .print_variable_scenarios(x, digits, row.names, ...)
   n_missing_se <- sum(x$scenarios$status != "error" & !x$scenarios$se_available)
   if (n_missing_se > 0L) {
     cat("SEs are unavailable for some or all quantities in ", n_missing_se,
@@ -1153,13 +1176,10 @@ print.d_study_selection <- function(x, ..., digits = 7, row.names = FALSE) {
   } else if (!is.null(x$budget)) {
     requirement <- "meet the target within the budget"
   }
-  shown <- c(
-    "EAP", "Phi_lambda", "sigma_delta", "sigma_Delta", "posterior_probability",
-    "cost", "efficient"
-  )
+  shown <- c("sigma_delta", "sigma_Delta", "posterior_probability", "cost", "efficient")
   columns <- c(
-    "scenario", intersect("set", names(x$designs)), x$comparison$size_columns, "G", "Phi",
-    intersect(shown, names(x$designs))
+    "scenario", intersect("set", names(x$designs)), x$comparison$size_columns,
+    .coefficient_columns(x, x$designs), intersect(shown, names(x$designs))
   )
   n_designs <- nrow(x$comparison$scenarios) - nrow(x$limits)
   if (nrow(x$designs) == 0L) {
@@ -1183,6 +1203,7 @@ print.d_study_selection <- function(x, ..., digits = 7, row.names = FALSE) {
       cat("Efficient designs have the best ", quantity,
           " at their cost and improve on all cheaper designs.\n", sep = "")
     }
+    .print_variable_scenarios(x, digits, row.names, ...)
   }
   if (!is.null(x$best)) {
     cat("diff_best: ", quantity, " minus that of scenario ", x$best,

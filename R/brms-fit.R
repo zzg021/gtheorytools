@@ -271,7 +271,7 @@
 }
 
 # The bounds of the equal-tailed credible interval of each column of draws.
-.draw_intervals <- function(draws, level) {
+.draw_intervals <- function(draws, level, na_rm = FALSE) {
   tail_probability <- (1 - level) / 2
   probabilities <- c(tail_probability, 1 - tail_probability)
   bounds <- vapply(seq_len(ncol(draws)), function(k) {
@@ -280,7 +280,7 @@
     if (all(is.na(values))) {
       return(c(NA_real_, NA_real_))
     }
-    return(quantile(values, probs = probabilities, names = FALSE))
+    return(quantile(values, probs = probabilities, names = FALSE, na.rm = na_rm))
   }, numeric(2))
   result <- data.frame(lower = bounds[1, ], upper = bounds[2, ])
   return(result)

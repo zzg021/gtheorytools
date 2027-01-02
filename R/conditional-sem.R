@@ -483,14 +483,20 @@ print.conditional_sem <- function(x, ..., n = 10, digits = 4) {
   cat("\n")
 
   results <- x$results
-  columns <- c(
-    "level", "n_scores", "mean_score", "sem_Delta", "sem_Delta_fit", "sem_delta",
-    "sem_delta_fit"
-  )
-  n_shown <- min(n, nrow(results))
-  print(results[seq_len(n_shown), columns], digits = digits, row.names = FALSE)
-  if (n_shown < nrow(results)) {
-    cat("The first ", n_shown, " of ", nrow(results), " rows of $results.\n", sep = "")
+  if (.is_summary(x)) {
+    cat("Distribution over the ", nrow(results), " levels of ", x$object_of_measurement,
+        ":\n", sep = "")
+    print(x$distribution, digits = digits, row.names = FALSE)
+  } else {
+    columns <- c(
+      "level", "n_scores", "mean_score", "sem_Delta", "sem_Delta_fit", "sem_delta",
+      "sem_delta_fit"
+    )
+    n_shown <- min(n, nrow(results))
+    print(results[seq_len(n_shown), columns], digits = digits, row.names = FALSE)
+    if (n_shown < nrow(results)) {
+      cat("The first ", n_shown, " of ", nrow(results), " rows of $results.\n", sep = "")
+    }
   }
 
   notes <- .below_zero_line(results$Delta, "Absolute")

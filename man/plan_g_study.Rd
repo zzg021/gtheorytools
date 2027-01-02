@@ -36,6 +36,8 @@ EMS is its expectation. The component SEs apply to the linear ANOVA
 estimates before negative estimates are set to zero. SEs for ratios such
 as G are first-order delta-method approximations at the assumed values.
 They can be inaccurate in small studies or near a variance boundary.
+\code{confint()} is unavailable for the planned G study and its D studies because
+the components are assumed.
 }
 \examples{
 # Vary the G-study sample size while keeping the D study at 10 items.

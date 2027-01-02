@@ -22,7 +22,15 @@
   errors for balanced data.
 - `plot()` shows one D study, conditional standard errors of measurement, and
   the facet measures of logit models. Comparisons of D studies can be plotted
-  as lines, intervals, error composition, or cost.
+  as lines, intervals, error composition, or cost. For designs compared from
+  `plan_g_study()`, the caption says that the lines show the expected precision.
+- G and D studies support `summary()`, `coef()`, `confint()` and
+  `as.data.frame()`. G studies also support `vcov()`.
+- `confint()` gives Satterthwaite intervals for variance components of
+  balanced Gaussian studies, normal intervals for G, Phi and EAP reliability,
+  and credible intervals with `method = "bayes"`.
+- `print()` shows the coefficients of a D study, and `summary()` all of its
+  tables.
 
 ## Changes to results
 

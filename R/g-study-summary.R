@@ -226,6 +226,8 @@ g_study_from_summary <- function(design, sample_sizes, mean_squares = NULL,
 #' estimates before negative estimates are set to zero. SEs for ratios such
 #' as G are first-order delta-method approximations at the assumed values.
 #' They can be inaccurate in small studies or near a variance boundary.
+#' `confint()` is unavailable for the planned G study and its D studies because
+#' the components are assumed.
 #'
 #' @inheritParams g_study_from_summary
 #' @param sample_sizes A named vector with the planned G-study sample size of

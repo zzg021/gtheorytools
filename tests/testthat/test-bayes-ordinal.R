@@ -82,6 +82,8 @@ test_that("The posterior of i:p agrees with its integral", {
   d <- d_study_general(g, "p", universe_sizes = c(i = Inf), d_sizes = c(i = 4))
   eap_draws <- d$coefficient_draws[, "EAP"]
   expect_equal(sum(!is.na(eap_draws)), 1000)
+  bounds <- quantile(eap_draws, c(.025, .975), na.rm = TRUE, names = FALSE)
+  expect_equal(unname(confint(d, 6)[1, ]), bounds)
   expect_equal(d$coefficient_results$estimate[6], median(eap_draws, na.rm = TRUE))
   comparison <- compare_d_studies_general(
     g, "p", universe_sizes = c(i = Inf), d_sizes = list(i = c(4, 8)), cost = ~ i

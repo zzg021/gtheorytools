@@ -113,6 +113,10 @@ plot.g_study <- function(x, ...) {
 #' an error SD. From a G study with `method = "bayes"`, they are the credible
 #' intervals. An estimate without a standard error has no interval.
 #'
+#' For a G study from [plan_g_study()], the lines show the expected precision
+#' of the planned study: the value from the assumed components plus and minus
+#' 1.96 expected standard errors.
+#'
 #' The coefficients of two D studies use the same variance components and are
 #' highly correlated, so the intervals of the two can overlap when the
 #' interval of their difference excludes zero. The second panel compares them.
@@ -762,10 +766,10 @@ plot.d_study_multivariate <- function(x, ...) {
     if (error_sd) {
       standard_error <- standard_error / (2 * estimate)
     }
-    half_width <- qnorm(0.975) * standard_error
-    lower <- pmax(estimate - half_width, 0)
-    upper <- pmin(estimate + half_width, if (error_sd) Inf else 1)
-    return(data.frame(estimate = estimate, lower = lower, upper = upper))
+    intervals <- .normal_intervals(
+      estimate, standard_error, largest = if (error_sd) Inf else 1
+    )
+    return(data.frame(estimate = estimate, intervals))
   }
   result <- data.frame(estimate = estimate, lower = NA_real_, upper = NA_real_)
   for (i in which(scenarios$status != "error")) {
@@ -828,6 +832,8 @@ plot.d_study_multivariate <- function(x, ...) {
   interval_note <- "Lines are 95% intervals."
   if (!is.null(comparison$coefficient_draws)) {
     interval_note <- paste0("Lines are ", 100 * comparison$level, "% credible intervals.")
+  } else if (identical(comparison$source, "assumed")) {
+    interval_note <- "Lines show the expected precision, plus and minus 1.96 expected SEs."
   }
   if (!is.null(selection$target)) {
     target_value <- format(selection$target, trim = TRUE, nsmall = 2)

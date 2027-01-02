@@ -133,7 +133,12 @@ d_pi
 ```
 
 Here we plan to administer 12 items (`d_sizes`) sampled from an infinite
-universe (`universe_sizes`), as in Brennan's Table 2.4.
+universe (`universe_sizes`), as in Brennan's Table 2.4. `summary()` shows the
+steps behind the coefficients.
+
+```{r summary-pi}
+summary(d_pi)
+```
 
 The first table gives the components for one item. For the 12-item mean,
 the second table divides the item and person-by-item components by 12
@@ -411,6 +416,16 @@ g_prt
 The estimates match Brennan's Table 3.4. In a partially nested design,
 `f2` is nested within `f1`. Here `F1` counts tasks and `F2` counts raters
 per task.
+
+`confint()` gives an interval for each component, here with a level of .80 as
+in Brennan (Sec. 6.2).
+
+```{r confint-prt}
+confint(g_prt, level = .80)
+```
+
+The interval of the task variance runs from 0.11 to 473. Three tasks say
+little about how much tasks vary.
 
 ### Allocate a limited number of ratings
 

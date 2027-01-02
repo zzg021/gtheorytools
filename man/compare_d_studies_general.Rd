@@ -98,8 +98,9 @@ credible intervals.}
 \code{object_of_measurement}, \code{universe_sizes},
 \code{size_columns} (the names of the size columns of \code{scenarios}),
 \code{facet_columns}, \code{fixed_facets}, \code{family},
-\code{reference}, \code{cut_score}, and \code{cost}, which apply to all
-rows; with variables, also
+\code{source} (for a G study from summary statistics or assumed
+components), \code{reference}, \code{cut_score}, and \code{cost}, which
+apply to all rows; with variables, also
 \code{variable_facet}, \code{variable_levels}, and \code{weights}.}
 \item{Used by other functions}{\code{coefficient_jackknife}, G and Phi of
 each D study with each level of the jackknife facet deleted;

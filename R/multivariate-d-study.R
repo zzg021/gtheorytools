@@ -724,6 +724,42 @@
   return(.multivariate_d_study_draws(result, g_study_result, maps, anova))
 }
 
+# The matrices of the mean-score components, universe scores, and errors over
+# the variables.
+.print_d_study_matrices <- function(x, has_draws, digits) {
+  cat("\nMean-score components of each effect: variances, with covariances\n")
+  cat("below the diagonal and correlations above it", ", as medians"[has_draws], ".\n", sep = "")
+  for (effect in names(x$d_mean_matrices)) {
+    cat("\n", x$effect_labels[[effect]], "\n", sep = "")
+    print(.format_covariance_matrix(
+      x$d_mean_matrices[[effect]], digits, x$d_mean_correlation_matrices[[effect]]
+    ))
+    if (!is.null(x$divisors) && effect != x$object_of_measurement) {
+      cat("Divisors of the G-study components:\n")
+      print(.format_lower_triangle(x$divisors[[effect]], digits))
+    }
+  }
+
+  titles <- c(
+    tau = "Universe scores (tau)",
+    delta = "Relative errors (delta)",
+    Delta = "Absolute errors (Delta)"
+  )
+  for (quantity in names(titles)) {
+    cat("\n", titles[[quantity]], ":\n", sep = "")
+    if (has_draws) {
+      .print_posterior_matrices(
+        x$covariance_results[x$covariance_results$quantity == quantity, ],
+        x$correlation_results[x$correlation_results$quantity == quantity, ],
+        x$variable_levels, x$level, digits
+      )
+      next
+    }
+    print(.format_covariance_matrix(x[[quantity]], digits))
+  }
+  return(invisible(NULL))
+}
+
 #' @export
 print.d_study_multivariate <- function(x, ..., digits = 5) {
   cat("\n")
@@ -747,39 +783,13 @@ print.d_study_multivariate <- function(x, ..., digits = 5) {
   }
 
   has_draws <- !is.null(x$coefficient_draws)
-  cat("\nMean-score components of each effect: variances, with covariances\n")
-  cat("below the diagonal and correlations above it", ", as medians"[has_draws], ".\n", sep = "")
-  for (effect in names(x$d_mean_matrices)) {
-    cat("\n", x$effect_labels[[effect]], "\n", sep = "")
-    print(.format_covariance_matrix(
-      x$d_mean_matrices[[effect]], digits, x$d_mean_correlation_matrices[[effect]]
-    ))
-    if (!is.null(x$divisors) && effect != x$object_of_measurement) {
-      cat("Divisors of the G-study components:\n")
-      print(.format_lower_triangle(x$divisors[[effect]], digits))
-    }
+  if (.is_summary(x)) {
+    .print_d_study_matrices(x, has_draws, digits)
   }
 
-  titles <- c(
-    tau = "Universe scores (tau)",
-    delta = "Relative errors (delta)",
-    Delta = "Absolute errors (Delta)"
-  )
   coefficient_columns <- c("quantity", "estimate", "standard_error")
   if (has_draws) {
     coefficient_columns <- c("quantity", "estimate", "lower", "upper", "anova_estimate")
-  }
-  for (quantity in names(titles)) {
-    cat("\n", titles[[quantity]], ":\n", sep = "")
-    if (has_draws) {
-      .print_posterior_matrices(
-        x$covariance_results[x$covariance_results$quantity == quantity, ],
-        x$correlation_results[x$correlation_results$quantity == quantity, ],
-        x$variable_levels, x$level, digits
-      )
-      next
-    }
-    print(.format_covariance_matrix(x[[quantity]], digits))
   }
 
   cat("\nEach variable:\n")
@@ -791,6 +801,12 @@ print.d_study_multivariate <- function(x, ..., digits = 5) {
       paste0(x$variable_levels, " = ", format(x$weights, digits = digits), collapse = ", "),
       ":\n", sep = "")
   print(x$composite_results[coefficient_columns], digits = digits, row.names = FALSE)
+  if (!.is_summary(x)) {
+    if (has_draws) {
+      .print_draw_medians_note(x$level)
+    }
+    return(invisible(x))
+  }
   if (!is.null(x$equal_error_results)) {
     cat("\nFacet sizes at which composite error variance is twice its limit:\n")
     print(x$equal_error_results, digits = digits, row.names = FALSE)
@@ -798,7 +814,7 @@ print.d_study_multivariate <- function(x, ..., digits = 5) {
 
   cat("\nEffective weights, the share of each variable in the composite:\n")
   print(
-    x$effective_weights[c("variable", "weight", names(titles))], digits = digits,
+    x$effective_weights[c("variable", "weight", "tau", "delta", "Delta")], digits = digits,
     row.names = FALSE
   )
   if (has_draws) {

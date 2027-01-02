@@ -32,6 +32,8 @@ components with their sample sizes, and \code{\link[=plan_g_study]{plan_g_study(
 standard errors expected of a planned G study.
 \item \code{\link[=conditional_sem]{conditional_sem()}} estimates the absolute and relative standard error of
 measurement of each person for a univariate D study.
+\item \code{summary()}, \code{coef()}, \code{vcov()}, \code{confint()}, and \code{as.data.frame()} give
+the tables, estimates, and intervals of the results; see \link{study_methods}.
 \item \code{plot()} draws the variance components and facet measures of a G study,
 the error sources of a D study, the coefficients of compared or selected D studies with their
 intervals or against their cost, and the conditional standard errors of

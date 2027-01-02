@@ -255,6 +255,25 @@ test_that("From posterior draws, the intervals are the credible intervals", {
   expect_equal(unname(c(tapply(plotted$percent, plotted$bar, sum))), rep(100, 3))
 })
 
+test_that("For assumed components the lines are the expected precision", {
+  sizes <- c(p = 30, i = 5)
+  components <- c(p = .5, i = .1, pi = 1)
+  planned <- plan_g_study("p x i", sizes, components)
+  comparison <- compare_d_studies_general(
+    planned, "p", c(i = Inf), list(i = c(5, 10)), reference = 1
+  )
+  plot_object <- plot(comparison, type = "intervals")
+  expect_match(plot_object$labels$caption, "expected precision")
+  rows <- plot_object$data[1:2, ]
+  expect_equal(rows$upper - rows$estimate, qnorm(.975) * comparison$scenarios$se_G)
+  combined <- combine_d_studies(a = comparison, b = comparison)
+  expect_match(plot(combined, type = "intervals")$labels$caption, "expected precision")
+
+  published <- g_study_from_summary("p x i", sizes, variance_components = components)
+  comparison <- compare_d_studies_general(published, "p", c(i = Inf), list(i = c(5, 10)))
+  expect_match(plot(comparison, type = "intervals")$labels$caption, "95% intervals")
+})
+
 test_that("The composition has the share of each component in the error variance", {
   # p x i x o with 8 items and 2 occasions: each component over its divisor.
   v <- g_pio$variance_component

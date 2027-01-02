@@ -87,7 +87,8 @@ of the credible intervals.}
 \item{\code{se_available}}{Whether every G-study component has a
 standard error. Where one has none, such as a component estimated at
 zero, the standard errors of the quantities that use it are \code{NA}.}
-\item{Design information}{\code{family}, \code{g_design},
+\item{Design information}{\code{family}, \code{source} (for a G study
+from summary statistics or assumed components), \code{g_design},
 \code{d_design}, \code{object_of_measurement},
 \code{component_mapping}, \code{universe_sizes}, \code{d_sizes},
 \code{facet_status}, and \code{facet_labels}. \code{d_sizes} is \code{NULL} for

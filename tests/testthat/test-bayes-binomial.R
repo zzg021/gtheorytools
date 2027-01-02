@@ -186,6 +186,8 @@ test_that("The posterior of p x i with random items agrees with its integral", {
   components <- g$variance_components
   expect_identical(is.na(components$standard_error), c(FALSE, TRUE, TRUE))
   expect_identical(is.na(components$upper), c(FALSE, FALSE, TRUE))
+  expect_equal(as.data.frame(summary(g))$upper, components$upper)
+  expect_true(all(is.na(confint(g, "pi"))))
   expect_equal(components$variance_estimate[3], pi^2 / 3)
   expect_output(print(g), "are not counted")
 
